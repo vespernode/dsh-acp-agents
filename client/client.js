@@ -6003,7 +6003,7 @@ function LiveActivityRow({ node, t }) {
     activeTools.length > 1 ? h(
       "div",
       { className: "dsh-acp-live-tools" },
-      ...activeTools.slice(0, 3).map((tool) => {
+      ...activeTools.slice(1, 5).map((tool) => {
         const toolElapsed = Math.max(0, Math.floor((now - (Number(tool.startedAt) || startedAt)) / 1e3));
         return h(
           "div",

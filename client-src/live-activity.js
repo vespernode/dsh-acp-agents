@@ -117,7 +117,7 @@ export function LiveActivityRow({ node, t }) {
       ? h(
           'div',
           { className: 'dsh-acp-live-tools' },
-          ...activeTools.slice(0, 3).map((tool) => {
+          ...activeTools.slice(1, 5).map((tool) => {
             const toolElapsed = Math.max(0, Math.floor((now - (Number(tool.startedAt) || startedAt)) / 1000));
             return h(
               'div',
