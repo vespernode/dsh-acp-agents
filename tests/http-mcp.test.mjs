@@ -8,6 +8,8 @@ import { apply } from '../lib/index.js';
 import { isLoopbackHostHeader } from '../lib/http-transport.js';
 import { saveAgentsConfig } from '../lib/presets.js';
 import { createWhaleIsleMcp } from '../lib/mcp-server.js';
+import { agentWiring, shouldUseAcpMcpTransport } from '../lib/acp-session-utils.js';
+import { runtimeBundle } from '../lib/agent-runtime.js';
 import { allowDesktopConfirm } from './confirm-stub.mjs';
 
 const tempDir = (prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -573,4 +575,99 @@ test('Agent Teams teammate send_message enforces ended-task confirmation & revoc
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('shouldUseAcpMcpTransport defaults Codex to stdio fallback while allowing opt-in/opt-out', () => {
+  const codexByRegistry = agentWiring({ registryAgentId: 'codex-acp' }, '');
+  const codexByBase = agentWiring({ baseAgentId: 'codex' }, '');
+  const codexByCmd = agentWiring({}, 'C:/tools/codex-acp.exe');
+  const claude = agentWiring({ registryAgentId: 'claude-acp' }, '');
+
+  assert.equal(codexByRegistry.isCodex, true);
+  assert.equal(codexByBase.isCodex, true);
+  assert.equal(codexByCmd.isCodex, true);
+  assert.equal(claude.isCodex, false);
+
+  assert.equal(shouldUseAcpMcpTransport(codexByRegistry, {}), false);
+  assert.equal(shouldUseAcpMcpTransport(codexByRegistry, { DSH_ACP_MCP_OVER_ACP: '1' }), true);
+  assert.equal(shouldUseAcpMcpTransport(claude, {}), true);
+  assert.equal(shouldUseAcpMcpTransport(claude, { DSH_ACP_MCP_OVER_ACP: '0' }), false);
+});
+
+test('AcpMcpOverAcpBridge supports both legacy stateful connectionId and ACP v1.10+ stateless serverId payloads', async () => {
+  const { providers, effect } = runtimeBundle();
+  const seenRequests = [];
+  const fetchImplementation = async (url, init = {}) => {
+    const body = init.body ? JSON.parse(init.body) : null;
+    seenRequests.push({ method: init.method, url, body });
+    if (init.method === 'DELETE') {
+      return new Response(null, { status: 204 });
+    }
+    if (body?.method === 'initialize') {
+      return new Response(JSON.stringify({
+        jsonrpc: '2.0',
+        id: body.id,
+        result: { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'whaleisle' } },
+      }), {
+        status: 200,
+        headers: { 'content-type': 'application/json', 'mcp-session-id': 'sess-1' },
+      });
+    }
+    if (body?.method?.startsWith('notifications/')) {
+      return new Response('', { status: 202 });
+    }
+    return new Response(JSON.stringify({
+      jsonrpc: '2.0',
+      id: body.id,
+      result: { tools: [{ name: 'whaleisle_skill_list' }] },
+    }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+
+  let nextId = 0;
+  const runBridge = (eff) => effect.runCatch(eff, { standalone: true });
+  const bridge = await runBridge(
+    providers.AcpMcpOverAcpBridge.makeAcpMcpOverAcpBridge({
+      endpoint: 'http://127.0.0.1:9999/dsh-acp-agents/mcp',
+      authorization: 'Bearer test-token',
+      allocateConnectionId: effect.Effect.sync(() => `conn-${++nextId}`),
+      fetchImplementation,
+    }),
+  );
+
+  // 1) Legacy pre-1.10 stateful flow: mcp/connect -> mcp/message(connectionId) -> mcp/disconnect
+  const { connectionId } = await runBridge(bridge.connect({ serverId: 'dsh-acp-agents' }));
+  assert.equal(connectionId, 'conn-1');
+  const legacyInit = await runBridge(bridge.message({ connectionId, method: 'initialize', params: {} }));
+  assert.equal(legacyInit.protocolVersion, '2025-06-18');
+  await runBridge(bridge.notification({ connectionId, method: 'notifications/initialized' }));
+  await runBridge(bridge.disconnect({ connectionId }));
+
+  // 2) ACP v1.10+ stateless flow: mcp/message(serverId, requestId) without mcp/connect
+  const statelessInit = await runBridge(
+    bridge.message({ serverId: 'dsh-acp-agents', requestId: 'req-1', method: 'initialize', params: {} }),
+  );
+  assert.equal(statelessInit.protocolVersion, '2025-06-18');
+  await runBridge(
+    bridge.notification({ serverId: 'dsh-acp-agents', method: 'notifications/initialized' }),
+  );
+  const statelessTools = await runBridge(
+    bridge.message({ serverId: 'dsh-acp-agents', requestId: 'req-2', method: 'tools/list' }),
+  );
+  assert.deepEqual(statelessTools, { tools: [{ name: 'whaleisle_skill_list' }] });
+
+  // 3) Reject unknown serverId and missing routing identifiers
+  await assert.rejects(
+    () => runBridge(bridge.message({ serverId: 'other-server', method: 'initialize' })),
+    /Unknown ACP MCP server/,
+  );
+  await assert.rejects(
+    () => runBridge(bridge.message({ method: 'initialize' })),
+    /requires either connectionId or serverId/,
+  );
+
+  await runBridge(bridge.dispose);
+  assert.ok(seenRequests.some((r) => r.method === 'DELETE'));
 });

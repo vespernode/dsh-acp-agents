@@ -3023,15 +3023,25 @@ export const CompleteElicitationNotification = Schema.Struct({
 });
 
 export type MessageMcpNotification = {
-  readonly connectionId: McpConnectionId;
+  readonly connectionId?: McpConnectionId;
+  readonly serverId?: McpServerAcpId;
+  readonly requestId?: string | number | null;
   readonly method: string;
   readonly params?: { readonly [x: string]: Schema.Json } | null;
   readonly _meta?: { readonly [x: string]: Schema.Json } | null;
 };
 export const MessageMcpNotification = Schema.Struct({
-  connectionId: Schema.suspend((): Schema.Codec<McpConnectionId> => McpConnectionId).annotate({
-    description: "The MCP-over-ACP connection this message is sent on.",
-  }),
+  connectionId: Schema.optionalKey(
+    Schema.suspend((): Schema.Codec<McpConnectionId> => McpConnectionId).annotate({
+      description: "The MCP-over-ACP connection this message is sent on (legacy pre-1.10 draft).",
+    }),
+  ),
+  serverId: Schema.optionalKey(
+    Schema.suspend((): Schema.Codec<McpServerAcpId> => McpServerAcpId).annotate({
+      description: "The ACP MCP server ID this message targets (ACP v1.10+ stateless transport).",
+    }),
+  ),
+  requestId: Schema.optionalKey(Schema.Union([Schema.String, Schema.Number, Schema.Null])),
   method: Schema.String.annotate({ description: "The inner MCP method name." }),
   params: Schema.optionalKey(
     Schema.Union([
@@ -3058,15 +3068,25 @@ export const MessageMcpNotification = Schema.Struct({
 });
 
 export type MessageMcpRequest = {
-  readonly connectionId: McpConnectionId;
+  readonly connectionId?: McpConnectionId;
+  readonly serverId?: McpServerAcpId;
+  readonly requestId?: string | number | null;
   readonly method: string;
   readonly params?: { readonly [x: string]: Schema.Json } | null;
   readonly _meta?: { readonly [x: string]: Schema.Json } | null;
 };
 export const MessageMcpRequest = Schema.Struct({
-  connectionId: Schema.suspend((): Schema.Codec<McpConnectionId> => McpConnectionId).annotate({
-    description: "The MCP-over-ACP connection this message is sent on.",
-  }),
+  connectionId: Schema.optionalKey(
+    Schema.suspend((): Schema.Codec<McpConnectionId> => McpConnectionId).annotate({
+      description: "The MCP-over-ACP connection this message is sent on (legacy pre-1.10 draft).",
+    }),
+  ),
+  serverId: Schema.optionalKey(
+    Schema.suspend((): Schema.Codec<McpServerAcpId> => McpServerAcpId).annotate({
+      description: "The ACP MCP server ID this message targets (ACP v1.10+ stateless transport).",
+    }),
+  ),
+  requestId: Schema.optionalKey(Schema.Union([Schema.String, Schema.Number, Schema.Null])),
   method: Schema.String.annotate({ description: "The inner MCP method name." }),
   params: Schema.optionalKey(
     Schema.Union([

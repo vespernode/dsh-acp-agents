@@ -75,6 +75,7 @@
     "apps/server AntigravityAuth exposes controller.isChangingCredentials reflecting real operation state",
     "apps/server AntigravityClientFiles adds optional baseCwd relative-path resolution (avoiding process.cwd() fallback), NUL rejection, and pre-filesystem Windows UNC/device path containment checks",
     "DSH host namespace adaptation (DSH_ACP_MCP_*, clientName 'dsh-acp-agents-cli', request id prefix 'dsh-acp-cli-', 'DSH ACP MCP ...' bridge errors, and clientInfo/serverId 'dsh-acp-agents') across AcpMcpStdioBridge.ts, AntigravityInstallation.ts, effect-acp/src/client.ts, mcpOverAcpBridge.ts, and t3McpToolPresentation.ts",
+    "effect-acp MessageMcpRequest/MessageMcpNotification and provider-acp mcpOverAcpBridge accept both legacy pre-1.10 connectionId and ACP v1.10+ stateless serverId/requestId payloads",
     "packages/shared themePalettes.ts retains upstream MOBILE_DEFAULT_THEME_ID 't3-code' (unused by runtime bundle, kept to minimize upstream diff)"
   ]
 }

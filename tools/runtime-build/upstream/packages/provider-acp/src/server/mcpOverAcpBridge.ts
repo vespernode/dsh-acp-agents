@@ -92,6 +92,46 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
         : Effect.succeed(connection);
     });
 
+  const statelessConnectionFor = (serverId: string): Effect.Effect<Connection, AcpMcpOverAcpError> =>
+    Effect.gen(function* () {
+      if (serverId !== "dsh-acp-agents") {
+        return yield* Effect.fail(
+          new AcpMcpOverAcpError(`Unknown ACP MCP server "${serverId}".`),
+        );
+      }
+      const key = `stateless:${serverId}`;
+      const existing = connections.get(key);
+      if (existing !== undefined) {
+        return existing;
+      }
+      if (connections.size >= MAX_CONNECTIONS) {
+        return yield* Effect.fail(new AcpMcpOverAcpError("Too many MCP-over-ACP connections."));
+      }
+      const created: Connection = {
+        mutex: yield* Semaphore.make(1),
+        sessionId: null,
+        protocolVersion: null,
+        nextRequestId: 0,
+      };
+      connections.set(key, created);
+      return created;
+    });
+
+  const resolveMessageConnection = (request: {
+    readonly connectionId?: string | undefined;
+    readonly serverId?: string | undefined;
+  }): Effect.Effect<Connection, AcpMcpOverAcpError> => {
+    if (request.connectionId !== undefined) {
+      return connectionFor(request.connectionId);
+    }
+    if (request.serverId !== undefined) {
+      return statelessConnectionFor(request.serverId);
+    }
+    return Effect.fail(
+      new AcpMcpOverAcpError("MCP-over-ACP message requires either connectionId or serverId."),
+    );
+  };
+
   const send = (
     connection: Connection,
     message: unknown,
@@ -195,7 +235,7 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
       return { connectionId };
     }),
     message: Effect.fn("mcpOverAcpBridge.message")(function* (request) {
-      const connection = yield* connectionFor(request.connectionId);
+      const connection = yield* resolveMessageConnection(request);
       const id = ++connection.nextRequestId;
       const payloads = yield* send(connection, {
         jsonrpc: "2.0",
@@ -216,7 +256,7 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
       return (envelope.result ?? null) as AcpSchema.MessageMcpResponse;
     }),
     notification: Effect.fn("mcpOverAcpBridge.notification")(function* (request) {
-      const connection = yield* connectionFor(request.connectionId);
+      const connection = yield* resolveMessageConnection(request);
       yield* send(connection, {
         jsonrpc: "2.0",
         method: request.method,
