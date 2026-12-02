@@ -112,7 +112,11 @@ export const PICKER_CSS = `
   position: fixed;
   z-index: 1200;
   -webkit-app-region: no-drag;
-  width: 396px;
+  /* Fixed width: the right side-panel (effort picker) appears/disappears per
+     model. Reserving its width up front — instead of animating 396px<->576px —
+     keeps every row in place so clicking a model never shifts the list and
+     causes a misclick. */
+  width: 576px;
   max-width: calc(100vw - 24px);
   height: auto;
   max-height: min(480px, calc(100vh - 12px - max(12px, var(--dsh-frame-overlay-top, 12px))));
@@ -125,8 +129,9 @@ export const PICKER_CSS = `
   color: var(--dsw-alias-label-primary);
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
-  transition: width var(--ds-transition-duration-fast, 120ms) var(--ds-ease-in-out, ease);
 }
+/* Width no longer depends on whether a side panel is present; kept as a
+   no-op hook for callers/tests that look for it. */
 .dsh-acp-ms-menu[data-has-side-panel="true"] {
   width: 576px;
 }
@@ -191,18 +196,6 @@ export const PICKER_CSS = `
 }
 .dsh-acp-ms-sidebar-fav[data-active="true"] {
   color: #f59e0b;
-}
-.dsh-acp-ms-sidebar-dot {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 5px;
-  height: 5px;
-  border-radius: 999px;
-  background: var(--dsw-alias-label-tertiary);
-}
-.dsh-acp-ms-sidebar-dot[data-enabled="true"] {
-  background: var(--dsw-alias-state-success-primary);
 }
 .dsh-acp-ms-center {
   display: flex;

@@ -551,7 +551,7 @@ test('AgentsSettingsSection gates allowAsSubagent toggle on enabled and persists
   assert.deepEqual(JSON.parse(JSON.stringify(rpcCalls)), [['agent/save', { agent: { id: 'codex', allowAsSubagent: true } }]]);
 });
 
-test('AgentModelSelect closes immediately when choosing a model, re-selecting current model, picking inline effort, or pressing Enter/Ctrl+1', async () => {
+test('AgentModelSelect stages a model with reasoning efforts (keeps menu open to pick a level), submits on effort pick, and closes immediately for re-select/keyboard', async () => {
   const dir = {
     subscribe: () => () => {},
     getSnapshot: () => ({
@@ -611,18 +611,38 @@ test('AgentModelSelect closes immediately when choosing a model, re-selecting cu
     });
     mounted.resetCursor();
     const tree = wrapped.type(wrapped.props);
-    return { tree, states, submitted };
+    const rerender = () => {
+      mounted.resetCursor();
+      return wrapped.type(wrapped.props);
+    };
+    return { tree, states, submitted, rerender };
   }
 
-  // 1. Clicking another model submits & closes immediately
+  // 1. Mouse-clicking another model that has reasoning efforts STAGES it:
+  //    the menu stays open and highlights that model so its efforts appear in
+  //    the right panel, without submitting yet.
   {
     const { tree, states, submitted } = makeOpenHarness();
     const devinBtn = collectNodes(tree).find((n) => n.props?.role === 'menuitemradio' && n.props?.title === 'devin/swe-2-1');
     assert.ok(devinBtn);
     await devinBtn.props.onClick();
+    assert.equal(submitted.length, 0, 'clicking a model with efforts must not submit immediately');
+    assert.equal(states[0], true, 'clicking a model with efforts must keep the menu open');
+    assert.equal(states[4], 1, 'staging must highlight the clicked model');
+  }
+
+  // 1b. After staging, picking a reasoning level submits model+effort and closes.
+  {
+    const { tree, states, submitted, rerender } = makeOpenHarness();
+    const devinBtn = collectNodes(tree).find((n) => n.props?.role === 'menuitemradio' && n.props?.title === 'devin/swe-2-1');
+    await devinBtn.props.onClick();
+    const tree2 = rerender();
+    const maxBtn = collectNodes(tree2).find((n) => n.props?.className === 'dsh-acp-ms-effort-btn' && n.props?.['aria-label'] === 'swe-2-1 Max');
+    assert.ok(maxBtn, 'right-side effort button must render for the staged model');
+    await maxBtn.props.onClick({ stopPropagation() {} });
     assert.equal(submitted.length, 1);
-    assert.deepEqual({ ...submitted[0] }, { provider: 'builtin', model: 'devin/swe-2-1' });
-    assert.equal(states[0], false, 'selecting another model must auto-close');
+    assert.deepEqual({ ...submitted[0] }, { provider: 'builtin', model: 'devin/swe-2-1', reasoningEffort: 'max' });
+    assert.equal(states[0], false, 'picking a reasoning level must auto-close');
   }
 
   // 2. Clicking current model still auto-closes without re-submitting
@@ -634,7 +654,7 @@ test('AgentModelSelect closes immediately when choosing a model, re-selecting cu
     assert.equal(states[0], false, 'clicking already-selected model must auto-close');
   }
 
-  // 3. Clicking a side effort option on another highlighted model sets both model + effort & closes
+  // 3. Clicking a side effort option on a highlighted model sets both model + effort & closes
   {
     const { tree, states, submitted } = makeOpenHarness(1);
     const maxBtn = collectNodes(tree).find((n) => n.props?.className === 'dsh-acp-ms-effort-btn' && n.props?.['aria-label'] === 'swe-2-1 Max');

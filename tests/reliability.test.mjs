@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { saveAgentPatch } from '../client-src/settings-actions.js';
 import { createAcpAgentsManager } from '../lib/index.js';
 import { AcpSessionConnection } from '../lib/acp-session.js';
-import { AcpTurnExecution } from '../lib/acp-turn.js';
+import { AcpTurnExecution, extractToolCallOutputText } from '../lib/acp-turn.js';
 import { modelsFromConfigOptions } from '../lib/acp-config-options.js';
 import { probeAcpAgent } from '../lib/acp-probe.js';
 import { AgentAuthManager } from '../lib/agent-auth.js';
@@ -620,4 +620,89 @@ test('tool presentation generates concise semantic titles and folds transient 50
   assert.equal(turn.queue.items.filter((i) => i.type === 'tool-call').length, 0, 'retryable 502 must not emit tool-call rows');
   assert.equal(activities.at(-1).phase, 'retrying');
   assert.equal(activities.at(-1).retry.count, 2);
+});
+
+
+test('extractToolCallOutputText surfaces MCP errors, structured failure messages, and command outputs', () => {
+  assert.equal(
+    extractToolCallOutputText({
+      data: { rawOutput: { content: [{ type: 'text', text: 'timeout_ms must be from 0 to 20000.' }], isError: true } },
+    }),
+    'timeout_ms must be from 0 to 20000.',
+  );
+  assert.equal(
+    extractToolCallOutputText({
+      data: { rawOutput: { structuredContent: { status: 'rejected', failure: { message: 'Permission settings rejected' } } } },
+    }),
+    'Permission settings rejected',
+  );
+  assert.equal(
+    extractToolCallOutputText({
+      data: { rawOutput: { combined_output: 'ok output', exit_code: 0 } },
+    }),
+    'ok output',
+  );
+  assert.equal(
+    extractToolCallOutputText({
+      data: { rawOutput: { stdout: 'out line', stderr: 'err line' } },
+    }),
+    'out line\nerr line',
+  );
+  assert.equal(
+    extractToolCallOutputText({
+      data: { item: { aggregatedOutput: 'normalized command output' } },
+    }),
+    'normalized command output',
+  );
+});
+
+test('ACP turn idle watchdog cancels a hung turn instead of waiting forever', async () => {
+  let cancelled = false;
+  let failed = null;
+  const connection = {
+    agentConfig: { name: 'HungAgent', turnIdleTimeoutMs: 120 },
+    api: {
+      // Never resolves: simulates an agent that stops responding.
+      makeDeferred: () => new Promise(() => {}),
+      prompt: () => new Promise(() => {}),
+      cancel: () => { cancelled = true; return Promise.resolve(); },
+    },
+    protocolVersion: 1,
+    onTurnFailed: (_turn, error) => { failed = error; },
+    onActivity: () => {},
+  };
+  const turn = new AcpTurnExecution({ connection, promptBlocks: [] });
+  const promise = turn.beginPrompt();
+  // Give the watchdog a couple of ticks beyond its 120ms idle window.
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.equal(turn.promptDone, true, 'hung turn must be marked done by the watchdog');
+  assert.equal(cancelled, true, 'watchdog must ask the remote agent to cancel');
+  assert.ok(failed, 'watchdog must report the failure to the connection');
+  assert.equal(failed.code, 'ACP_TURN_UNRESPONSIVE');
+  // The prompt promise itself never resolves here; do not await it.
+  void promise.catch(() => {});
+});
+
+test('ACP turn idle watchdog does not fire while the turn keeps reporting activity', async () => {
+  let failed = null;
+  const connection = {
+    agentConfig: { name: 'BusyAgent', turnIdleTimeoutMs: 150 },
+    api: {
+      makeDeferred: () => new Promise(() => {}),
+      prompt: () => new Promise(() => {}),
+      cancel: () => Promise.resolve(),
+    },
+    protocolVersion: 1,
+    onTurnFailed: (_turn, error) => { failed = error; },
+    onActivity: () => {},
+  };
+  const turn = new AcpTurnExecution({ connection, promptBlocks: [] });
+  void turn.beginPrompt();
+  // Keep reporting progress faster than the idle timeout.
+  const keepAlive = setInterval(() => turn.reportActivity(), 40);
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  clearInterval(keepAlive);
+  assert.equal(turn.promptDone, false, 'an active turn must not be cancelled by the watchdog');
+  assert.equal(failed, null);
+  turn.fail(new Error('test cleanup'));
 });

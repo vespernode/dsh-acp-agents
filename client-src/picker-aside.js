@@ -105,7 +105,7 @@ function renderPickerModelRow({
         className: 'dsh-acp-ms-option-main',
         title: shouldShowModelSubId(parsed.full, model.id) ? `${parsed.full} (${model.id})` : parsed.full,
         onFocus: () => setHighlightedIndex(idx),
-        onClick: () => void chooseModel(selection, cat),
+        onClick: () => void chooseModel(selection, cat, { hasEfforts: rowEfforts.length > 0, idx }),
       },
       h(
         'span',
@@ -320,12 +320,6 @@ function renderProviderSidebar({ filterTabs, effectiveActiveTab, setActiveTab, s
           instanceIndex: tab.instanceIndex,
           size: 18,
         }),
-        tab.isExternal
-          ? h('span', {
-              className: 'dsh-acp-ms-sidebar-dot',
-              'data-enabled': tab.binaryFound !== false ? 'true' : undefined,
-            })
-          : null,
       ),
     ),
   );

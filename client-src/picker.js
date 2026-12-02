@@ -393,11 +393,21 @@ function createPickerActions({ refs, state, actions, host }) {
       },
     );
   };
-  const chooseModel = async (selection, category) => {
+  const chooseModel = async (selection, category, opts = {}) => {
     const nextSel = category?.isExternal ? { provider: selection.provider, model: selection.model } : selection;
     const sameModel = directoryState?.current?.provider === nextSel.provider && directoryState?.current?.model === nextSel.model;
     const sameEffort =
       nextSel.reasoningEffort === undefined || directoryState?.current?.reasoningEffort === nextSel.reasoningEffort;
+    // Mouse-clicking a model that exposes reasoning levels first *stages* it —
+    // highlight it so its efforts fill the right panel and keep the menu open —
+    // letting the user pick the reasoning level before the menu closes. Picking
+    // an effort (or keyboard Enter) still submits and closes in one step. Models
+    // without efforts, re-selecting the current model, and keyboard paths keep
+    // the immediate submit-and-close behavior.
+    if (opts.hasEfforts === true && !(sameModel && sameEffort) && typeof opts.idx === 'number') {
+      setHighlightedIndex(opts.idx);
+      return;
+    }
     if (sameModel && sameEffort) {
       closeAfterSelection();
       return;
