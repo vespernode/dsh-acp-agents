@@ -32,6 +32,7 @@
 !/tools/runtime-build/
 !/tools/host-compat/
 !/tools/build-client.mjs
+!/tools/sync-t3code.mjs
 
 node_modules/
 artifacts/

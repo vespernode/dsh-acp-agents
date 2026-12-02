@@ -1,0 +1,81 @@
+name: Track Upstream t3code ACP Updates
+
+on:
+  schedule:
+    # Check twice a week (Monday and Thursday at 02:00 UTC)
+    - cron: '0 2 * * 1,4'
+  workflow_dispatch:
+    inputs:
+      create_pr:
+        description: 'Attempt to sync vendored files and open a draft PR'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  track-t3code:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check upstream t3code changes
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node tools/sync-t3code.mjs --check --json > t3code-check.json
+          node tools/sync-t3code.mjs --check --markdown > t3code-report.md
+          HAS_UPDATES=$(node -e "console.log(JSON.parse(require('fs').readFileSync('t3code-check.json','utf8')).hasUpdates)")
+          HEAD_SHA=$(node -e "console.log(JSON.parse(require('fs').readFileSync('t3code-check.json','utf8')).headRevision.slice(0, 10))")
+          VENDORED_COUNT=$(node -e "console.log(JSON.parse(require('fs').readFileSync('t3code-check.json','utf8')).changedVendoredFiles.length)")
+          echo "has_updates=$HAS_UPDATES" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          echo "vendored_count=$VENDORED_COUNT" >> "$GITHUB_OUTPUT"
+
+      - name: Sync, rebuild, test, and open draft PR
+        if: steps.check.outputs.has_updates == 'true' && steps.check.outputs.vendored_count != '0' && (github.event_name == 'schedule' || inputs.create_pr == true)
+        id: sync
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          npm --prefix tools/runtime-build ci
+          BRANCH="chore/sync-t3code-${{ steps.check.outputs.head_sha }}"
+          git checkout -b "$BRANCH"
+          node tools/sync-t3code.mjs --sync
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tools/runtime-build/upstream lib/vendor
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(upstream): sync t3code ACP runtime to ${{ steps.check.outputs.head_sha }}"
+            git push -u origin "$BRANCH" --force
+            gh pr create \
+              --draft \
+              --title "chore(upstream): sync t3code ACP runtime (${{ steps.check.outputs.head_sha }})" \
+              --body-file t3code-report.md \
+              --head "$BRANCH" \
+              --base main || true
+          fi
+
+      - name: Open tracking issue if sync failed or only non-vendored watched files changed
+        if: steps.check.outputs.has_updates == 'true' && (steps.sync.outcome == 'failure' || steps.check.outputs.vendored_count == '0')
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TITLE="chore(upstream): t3code ACP updates available (${{ steps.check.outputs.head_sha }})"
+          EXISTING=$(gh issue list --state open --search "$TITLE" --json number --jq '.[0].number // empty')
+          if [ -z "$EXISTING" ]; then
+            gh issue create --title "$TITLE" --body-file t3code-report.md
+          else
+            gh issue comment "$EXISTING" --body-file t3code-report.md
+          fi
