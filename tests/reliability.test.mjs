@@ -439,3 +439,136 @@ test('an explicit profile is authoritative over inherited or conflicting home va
     assert.equal(buildAgentRuntimeEnv({ baseAgentId: 'claude-code', profileDir: requested }).CLAUDE_CONFIG_DIR, requested);
   } finally { if (inherited === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = inherited; fs.rmSync(root, { recursive: true }); }
 });
+
+test('syncRuntimeMode maps full-access to Codex agent-full-access and Claude bypassPermissions without elevating sandboxed sessions', async () => {
+  const { acpRuntimePolicy } = await import('../lib/host-contract.js');
+  const codexSet = [];
+  const codexConn = new AcpSessionConnection({
+    agentConfig: { id: 'codex', name: 'Codex' },
+    cwd: suiteHome,
+    getRuntimePolicy: () => acpRuntimePolicy({ cwd: suiteHome, readOnly: false, sandboxMode: 'danger-full-access', ask: false }),
+  });
+  codexConn.configOptions = [{
+    id: 'mode', category: 'mode', type: 'select', currentValue: 'agent',
+    options: [
+      { value: 'read-only', name: 'Read Only' },
+      { value: 'workspace-write', name: 'Workspace Write' },
+      { value: 'agent', name: 'Agent' },
+      { value: 'agent-full-access', name: 'Full Access' },
+    ],
+  }];
+  codexConn.api = { setConfigOption: async (id, val) => { codexSet.push([id, val]); } };
+  await codexConn.syncRuntimeMode('default');
+  assert.deepEqual(codexSet, [['mode', 'agent-full-access']]);
+
+  codexSet.length = 0;
+  codexConn.getRuntimePolicy = () => acpRuntimePolicy({ cwd: suiteHome, readOnly: false, sandboxMode: 'workspace-write', ask: false });
+  await codexConn.syncRuntimeMode('default');
+  assert.deepEqual(codexSet, [['mode', 'workspace-write']]);
+
+  const claudeModes = [];
+  const claudeConn = new AcpSessionConnection({
+    agentConfig: { id: 'claude-code', name: 'Claude Code' },
+    cwd: suiteHome,
+    getRuntimePolicy: () => acpRuntimePolicy({ cwd: suiteHome, readOnly: false, sandboxMode: 'danger-full-access', ask: false }),
+  });
+  claudeConn.availableModes = [
+    { id: 'default', name: 'Manual' },
+    { id: 'acceptEdits', name: 'Accept edits' },
+    { id: 'plan', name: 'Plan' },
+    { id: 'bypassPermissions', name: 'Bypass permissions' },
+  ];
+  claudeConn.currentModeId = 'default';
+  claudeConn.api = { setMode: async (m) => { claudeModes.push(m); } };
+  await claudeConn.syncRuntimeMode('default');
+  assert.deepEqual(claudeModes, ['bypassPermissions']);
+});
+
+test('mid-turn model switch does not deadlock an active prompt and syncModelAndEffort honors AbortSignal', async (t) => {
+  const root = temp(), storeFile = path.join(root, 'agents.json');
+  saveAgentsConfig([{ id: 'codex', enabled: true, command: process.execPath, models: [{ id: 'model-a' }, { id: 'model-b' }] }], storeFile);
+  const host = { id: 'session-model-switch', options: { provider: 'acp:codex' }, session: { header: { cwd: root }, snapshotEvents: () => [], append() {} } };
+  const manager = createAcpAgentsManager({ agents: { get: () => host } }, { storeFile });
+  const setCalls = [];
+  t.mock.method(AcpSessionConnection.prototype, 'ensureReady', async function () {
+    this.api = {
+      getConfigOptions: async () => [{ id: 'model', category: 'model', type: 'select', currentValue: this.currentModel || 'model-a', options: [{ value: 'model-a', name: 'A' }, { value: 'model-b', name: 'B' }] }],
+      setConfigOption: async (id, val) => { setCalls.push([id, val]); this.currentModel = val; },
+      setMode: async () => {},
+      cancel: async () => {},
+    };
+  });
+  t.mock.method(AcpTurnExecution.prototype, 'beginPrompt', function () {
+    this.registerToolCall({ toolCallId: 'tc-1', kind: 'read', status: 'completed', outputText: 'ok' });
+    setTimeout(() => {
+      this.handleEvent({ _tag: 'ContentDelta', text: 'done' });
+      this.complete({ stopReason: 'end_turn' });
+    }, 10);
+  });
+  try {
+    const msgs = [{ id: 'u1', role: 'user', content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' } }];
+    const step1 = [];
+    for await (const c of manager.adapter.stream({ provider: 'acp:codex', model: 'model-a', sessionId: host.id, messages: msgs })) step1.push(c);
+    assert.equal(step1.at(-1)?.reason?.kind, 'tool-calls');
+    assert.equal(setCalls.length, 0);
+    const step2 = [];
+    for await (const c of manager.adapter.stream({ provider: 'acp:codex', model: 'model-b', sessionId: host.id, messages: msgs })) step2.push(c);
+    assert.equal(step2.at(-1)?.reason?.kind, 'stop');
+    assert.equal(setCalls.length, 0, 'must not call setConfigOption while a prompt is in flight');
+    const stuckConn = new AcpSessionConnection({ agentConfig: { id: 'codex', name: 'Codex' }, cwd: root });
+    stuckConn.ensureReady = async () => {};
+    stuckConn.currentModel = 'model-a';
+    stuckConn.api = {
+      getConfigOptions: async () => [{ id: 'model', category: 'model', type: 'select', currentValue: 'model-a', options: [{ value: 'model-a' }, { value: 'model-b' }] }],
+      setConfigOption: () => new Promise(() => {}),
+    };
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(), 20);
+    await assert.rejects(stuckConn.syncModelAndEffort('model-b', undefined, ac.signal), { name: 'AbortError' });
+  } finally { await manager.dispose(); fs.rmSync(root, { recursive: true }); }
+});
+
+test('mid-turn user steering cancels the active ACP prompt and dispatches the steering message immediately', async (t) => {
+  const root = temp(), storeFile = path.join(root, 'agents.json');
+  saveAgentsConfig([{ id: 'codex', enabled: true, command: process.execPath, models: [{ id: 'model-a' }] }], storeFile);
+  const host = { id: 'session-steer', options: { provider: 'acp:codex' }, session: { header: { cwd: root }, snapshotEvents: () => [], append() {} } };
+  const manager = createAcpAgentsManager({ agents: { get: () => host } }, { storeFile });
+  let cancelCount = 0;
+  const prompts = [];
+  t.mock.method(AcpSessionConnection.prototype, 'ensureReady', async function () {
+    this.api = {
+      getConfigOptions: async () => [],
+      setSessionModel: async () => {},
+      setMode: async () => {},
+      cancel: async () => { cancelCount += 1; },
+    };
+  });
+  t.mock.method(AcpTurnExecution.prototype, 'beginPrompt', function () {
+    prompts.push(this.promptBlocks.map((b) => b.text || '').join('\n'));
+    if (prompts.length === 1) {
+      this.registerToolCall({ toolCallId: 'tc-1', kind: 'read', status: 'completed', outputText: 'step 1' });
+    } else {
+      this.handleEvent({ _tag: 'ContentDelta', text: 'steered reply' });
+      this.complete({ stopReason: 'end_turn' });
+    }
+  });
+  try {
+    const msgs1 = [{ id: 'u1', role: 'user', content: [{ type: 'text', text: 'first question' }], source: { kind: 'user' } }];
+    const step1 = [];
+    for await (const c of manager.adapter.stream({ provider: 'acp:codex', model: 'model-a', sessionId: host.id, messages: msgs1 })) step1.push(c);
+    assert.equal(step1.at(-1)?.reason?.kind, 'tool-calls');
+    assert.equal(prompts.length, 1);
+
+    const msgs2 = [
+      ...msgs1,
+      { id: 'u2', role: 'user', content: [{ type: 'text', text: '那就是skill存在问题？' }], source: { kind: 'user' } },
+    ];
+    const step2 = [];
+    for await (const c of manager.adapter.stream({ provider: 'acp:codex', model: 'model-a', sessionId: host.id, messages: msgs2 })) step2.push(c);
+    assert.equal(cancelCount, 1, 'should cancel the in-flight ACP prompt on steering');
+    assert.equal(prompts.length, 2, 'should dispatch a new prompt for the steering message');
+    assert.match(prompts[1], /那就是skill存在问题？/);
+    assert.ok(step2.some((c) => c.type === 'text-delta' && c.text === 'steered reply'));
+    assert.equal(step2.at(-1)?.reason?.kind, 'stop');
+  } finally { await manager.dispose(); fs.rmSync(root, { recursive: true }); }
+});
