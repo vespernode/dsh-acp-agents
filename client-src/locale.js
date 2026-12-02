@@ -146,6 +146,13 @@ export const zh = {
   'error.clipboard': '无法复制到剪贴板，请手动复制链接。',
   'action.reload': '重新加载',
   'action.back': '返回',
+  'activity.thinking': '正在思考…',
+  'activity.runningTool': '正在执行工具…',
+  'activity.runningMulti': '{title}（另有 {extra} 项并行）',
+  'activity.retrying': '{message}，正在自动重试（第 {count} 次）…',
+  'activity.transientError': '上游模型瞬态错误',
+  'activity.stepsDone': '已完成 {count} 步',
+  'activity.retriedSummary': '已完成 · 期间自动重试 {count} 次',
 };
 
 export const en = {
@@ -296,4 +303,11 @@ export const en = {
   'error.clipboard': 'Unable to copy to clipboard. Please copy the link manually.',
   'action.reload': 'Reload',
   'action.back': 'Back',
+  'activity.thinking': 'Thinking…',
+  'activity.runningTool': 'Running tool…',
+  'activity.runningMulti': '{title} (+{extra} running)',
+  'activity.retrying': '{message}, retrying automatically (#{count})…',
+  'activity.transientError': 'Transient provider error',
+  'activity.stepsDone': '{count} steps done',
+  'activity.retriedSummary': 'Completed · auto-retried {count}x',
 };

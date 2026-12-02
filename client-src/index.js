@@ -7,6 +7,7 @@ import { AgentsSettingsSection } from './settings-section.js';
 import { AgentModelSelect } from './picker.js';
 import { AgentSessionOptions } from './session-options.js';
 import { delegationDefinition, DelegationRow } from './delegation.js';
+import { activityDefinition, LiveActivityRow } from './live-activity.js';
 
 function SettingsNavigationBridge({ actions, bind }) {
   useEffect(() => bind(actions), [actions, bind]);
@@ -85,9 +86,19 @@ export function apply(ctx) {
   );
 
   ctx.inject(['uiConversation', 'uiWorkspace'], (scope) => {
+    scope.uiConversation.events.register(activityDefinition);
     scope.uiConversation.events.register(delegationDefinition);
-    scope.slots.inject('conversation.chat.node', () =>
-      scope.slots.register(
+    scope.slots.inject('conversation.chat.node', () => {
+      const disposeActivity = scope.slots.register(
+        {
+          name: 'conversation.chat.node',
+          key: 'acp-activity',
+          locale: NS,
+          inject: () => ({}),
+        },
+        LiveActivityRow,
+      );
+      const disposeDelegation = scope.slots.register(
         {
           name: 'conversation.chat.node',
           key: 'acp-delegation',
@@ -100,8 +111,12 @@ export function apply(ctx) {
           }),
         },
         DelegationRow,
-      ),
-    );
+      );
+      return () => {
+        disposeActivity?.();
+        disposeDelegation?.();
+      };
+    });
   });
 
   // 1. Register Settings -> Agent row (`settings.section` with id 'acp-agents').

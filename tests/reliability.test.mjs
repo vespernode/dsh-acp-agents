@@ -572,3 +572,52 @@ test('mid-turn user steering cancels the active ACP prompt and dispatches the st
     assert.equal(step2.at(-1)?.reason?.kind, 'stop');
   } finally { await manager.dispose(); fs.rmSync(root, { recursive: true }); }
 });
+
+test('tool presentation generates concise semantic titles and folds transient 502 retries into live activity', async () => {
+  const { presentAcpToolCall, extractThoughtFocus } = await import('../lib/tool-presentation.js');
+
+  const readCard = presentAcpToolCall('acp_read', { _kind: 'read', absolute_path: 'D:\\AI\\dsh-acp-agents\\lib\\acp-session.js', StartLine: 10, EndLine: 80 });
+  assert.equal(readCard.card, 'generic');
+  assert.equal(readCard.title, '读取 lib/acp-session.js #L10-80');
+
+  const execCard = presentAcpToolCall('acp_execute', { _kind: 'execute', command: 'git log -n 5 --oneline; Get-ChildItem ...', cwd: 'D:\\AI' });
+  assert.equal(execCard.card, 'terminal');
+  assert.equal(execCard.title, '运行 git log');
+  assert.equal(execCard.cwd, 'D:\\AI');
+
+  const searchCard = presentAcpToolCall('acp_search', { _kind: 'search', pattern: 'syncRuntimeMode', path: 'D:\\AI\\dsh-acp-agents\\lib' });
+  assert.equal(searchCard.title, '搜索 "syncRuntimeMode" · dsh-acp-agents/lib');
+
+  assert.equal(extractThoughtFocus('Some text\n\n**Inspecting current app UI state**\nmore'), 'Inspecting current app UI state');
+
+  const activities = [];
+  const conn = new AcpSessionConnection({ agentConfig: { id: 'antigravity', name: 'Antigravity' } });
+  conn.onActivity = (a) => activities.push(a);
+  const turn = new AcpTurnExecution({ connection: conn });
+
+  turn.handleEvent({ _tag: 'ThoughtDelta', text: '\n\n**Checking session logs**\n' });
+  assert.equal(activities.at(-1).focus, 'Checking session logs');
+
+  // Transient 502 retryable errors must NOT queue noisy failed tool calls
+  turn.handleEvent({
+    _tag: 'ToolCallUpdated',
+    toolCall: {
+      toolCallId: 'retry-1',
+      kind: 'other',
+      title: 'Encountered retryable error from model provider: Agent execution terminated due to error. ("Error 502, Message: Bad Gateway")',
+      status: 'failed',
+    },
+  });
+  turn.handleEvent({
+    _tag: 'ToolCallUpdated',
+    toolCall: {
+      toolCallId: 'retry-2',
+      kind: 'other',
+      title: 'Encountered retryable error from model provider: Agent execution terminated due to error. ("Error 502, Message: Bad Gateway")',
+      status: 'failed',
+    },
+  });
+  assert.equal(turn.queue.items.filter((i) => i.type === 'tool-call').length, 0, 'retryable 502 must not emit tool-call rows');
+  assert.equal(activities.at(-1).phase, 'retrying');
+  assert.equal(activities.at(-1).retry.count, 2);
+});

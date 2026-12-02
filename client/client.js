@@ -500,7 +500,14 @@ var zh = {
   "error.rpc": "\u8BF7\u6C42\u5931\u8D25",
   "error.clipboard": "\u65E0\u6CD5\u590D\u5236\u5230\u526A\u8D34\u677F\uFF0C\u8BF7\u624B\u52A8\u590D\u5236\u94FE\u63A5\u3002",
   "action.reload": "\u91CD\u65B0\u52A0\u8F7D",
-  "action.back": "\u8FD4\u56DE"
+  "action.back": "\u8FD4\u56DE",
+  "activity.thinking": "\u6B63\u5728\u601D\u8003\u2026",
+  "activity.runningTool": "\u6B63\u5728\u6267\u884C\u5DE5\u5177\u2026",
+  "activity.runningMulti": "{title}\uFF08\u53E6\u6709 {extra} \u9879\u5E76\u884C\uFF09",
+  "activity.retrying": "{message}\uFF0C\u6B63\u5728\u81EA\u52A8\u91CD\u8BD5\uFF08\u7B2C {count} \u6B21\uFF09\u2026",
+  "activity.transientError": "\u4E0A\u6E38\u6A21\u578B\u77AC\u6001\u9519\u8BEF",
+  "activity.stepsDone": "\u5DF2\u5B8C\u6210 {count} \u6B65",
+  "activity.retriedSummary": "\u5DF2\u5B8C\u6210 \xB7 \u671F\u95F4\u81EA\u52A8\u91CD\u8BD5 {count} \u6B21"
 };
 var en = {
   nav: "Agent",
@@ -649,7 +656,14 @@ var en = {
   "error.rpc": "RPC error",
   "error.clipboard": "Unable to copy to clipboard. Please copy the link manually.",
   "action.reload": "Reload",
-  "action.back": "Back"
+  "action.back": "Back",
+  "activity.thinking": "Thinking\u2026",
+  "activity.runningTool": "Running tool\u2026",
+  "activity.runningMulti": "{title} (+{extra} running)",
+  "activity.retrying": "{message}, retrying automatically (#{count})\u2026",
+  "activity.transientError": "Transient provider error",
+  "activity.stepsDone": "{count} steps done",
+  "activity.retriedSummary": "Completed \xB7 auto-retried {count}x"
 };
 
 // client-src/styles-settings.js
@@ -2064,6 +2078,17 @@ html[data-ds-theme-source="dark"] .dsh-acp-child-icon img { filter: brightness(0
   .dsh-acp-child-identity { flex: 1; }
   .dsh-acp-child-task, .dsh-acp-child-elapsed, .dsh-acp-child-open > svg { display: none; }
 }
+.dsh-acp-live-activity { margin: 4px 0; padding: 6px 10px; border-radius: 8px; background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,0.08)); color: var(--dsw-alias-label-primary); font-size: 12.5px; line-height: 18px; min-width: 0; }
+.dsh-acp-live-activity-done { padding: 3px 8px; background: transparent; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.dsh-acp-live-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dsh-acp-live-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.dsh-acp-live-activity[data-status="retrying"] .dsh-acp-live-title { color: var(--dsw-alias-state-warning-primary, #d97706); }
+.dsh-acp-live-meta { flex-shrink: 0; color: var(--dsw-alias-label-secondary); font-size: 11.5px; }
+.dsh-acp-live-elapsed { flex-shrink: 0; color: var(--dsw-alias-label-secondary); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.dsh-acp-live-tools { margin-top: 4px; padding-left: 16px; display: flex; flex-direction: column; gap: 2px; }
+.dsh-acp-live-tool { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.dsh-acp-live-tool-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: 0.6; flex-shrink: 0; }
+.dsh-acp-live-tool-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 `;
 
 // client-src/styles.js
@@ -5875,6 +5900,123 @@ function DelegationRow({ node, openChild, readStatus, t }) {
   );
 }
 
+// client-src/live-activity.js
+var activityDefinition = {
+  kind: "acp-activity",
+  target: "chat",
+  match(event) {
+    if (event.type === "acp-activity/start") return { id: event.data.runId, role: "start" };
+    if (event.type === "acp-activity/update") return { id: event.data.runId, role: "update" };
+    if (event.type === "acp-activity/end") return { id: event.data.runId, role: "update" };
+    return null;
+  },
+  start: (_context, match) => match.event.data,
+  update: (context, match) => ({ ...context.state, ...match.event.data }),
+  buildViewNode(context) {
+    if (!context.start || !context.state) return null;
+    const turnEndKind = context.start.location.turn?.end?.data?.reason?.kind;
+    const endedByTurn = Boolean(turnEndKind);
+    return {
+      key: context.key,
+      id: context.id,
+      kind: "acp-activity",
+      target: "chat",
+      anchorSeq: context.start.event.seq,
+      location: context.start.location,
+      visibility: "visible",
+      processVisibility: "independent",
+      data: {
+        ...context.state,
+        ...endedByTurn && !context.state.endedAt ? { endedAt: Date.now(), stopReason: turnEndKind } : {}
+      }
+    };
+  }
+};
+function formatDuration(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "0s";
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+function LiveActivityRow({ node, t }) {
+  const data = node?.data || {};
+  const running = !data.endedAt;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!running) return void 0;
+    const id = setInterval(() => setNow(Date.now()), 1e3);
+    return () => clearInterval(id);
+  }, [running]);
+  const retryCount = Number(data.retry?.count) || 0;
+  const retrying = running && data.retry?.active === true;
+  const activeTools = Array.isArray(data.activeTools) ? data.activeTools : [];
+  if (!running) {
+    if (retryCount <= 0) return null;
+    return h(
+      "div",
+      { className: "dsh-acp-live-activity dsh-acp-live-activity-done", "data-status": "done" },
+      h(
+        "div",
+        { className: "dsh-acp-live-head" },
+        h(StateDot, { state: "done" }),
+        h(
+          "span",
+          { className: "dsh-acp-live-title" },
+          t("activity.retriedSummary", { count: retryCount })
+        )
+      )
+    );
+  }
+  const startedAt = Number(data.startedAt) || now;
+  const elapsed = Math.max(0, Math.floor((now - startedAt) / 1e3));
+  let headline;
+  if (retrying) {
+    headline = t("activity.retrying", {
+      message: data.retry?.message || t("activity.transientError"),
+      count: retryCount
+    });
+  } else if (activeTools.length > 0) {
+    const primary = activeTools[0]?.title || t("activity.runningTool");
+    headline = activeTools.length > 1 ? t("activity.runningMulti", { title: primary, extra: activeTools.length - 1 }) : primary;
+  } else if (data.focus) {
+    headline = data.focus;
+  } else {
+    headline = t("activity.thinking");
+  }
+  const completedCount = Number(data.completedCount) || 0;
+  return h(
+    "div",
+    {
+      className: "dsh-acp-live-activity",
+      "data-status": retrying ? "retrying" : "running"
+    },
+    h(
+      "div",
+      { className: "dsh-acp-live-head" },
+      h(StateDot, { state: retrying ? "warning" : "ongoing" }),
+      h("span", { className: "dsh-acp-live-title", title: headline }, headline),
+      completedCount > 0 ? h(
+        "span",
+        { className: "dsh-acp-live-meta" },
+        t("activity.stepsDone", { count: completedCount })
+      ) : null,
+      h("span", { className: "dsh-acp-live-elapsed" }, formatDuration(elapsed))
+    ),
+    activeTools.length > 1 ? h(
+      "div",
+      { className: "dsh-acp-live-tools" },
+      ...activeTools.slice(0, 3).map((tool) => {
+        const toolElapsed = Math.max(0, Math.floor((now - (Number(tool.startedAt) || startedAt)) / 1e3));
+        return h(
+          "div",
+          { key: tool.id, className: "dsh-acp-live-tool" },
+          h("span", { className: "dsh-acp-live-tool-dot" }),
+          h("span", { className: "dsh-acp-live-tool-title", title: tool.title }, tool.title),
+          h("span", { className: "dsh-acp-live-elapsed" }, formatDuration(toolElapsed))
+        );
+      })
+    ) : null
+  );
+}
+
 // client-src/index.js
 function SettingsNavigationBridge({ actions, bind }) {
   useEffect(() => bind(actions), [actions, bind]);
@@ -5944,10 +6086,19 @@ function apply(ctx) {
     })
   );
   ctx.inject(["uiConversation", "uiWorkspace"], (scope) => {
+    scope.uiConversation.events.register(activityDefinition);
     scope.uiConversation.events.register(delegationDefinition);
-    scope.slots.inject(
-      "conversation.chat.node",
-      () => scope.slots.register(
+    scope.slots.inject("conversation.chat.node", () => {
+      const disposeActivity = scope.slots.register(
+        {
+          name: "conversation.chat.node",
+          key: "acp-activity",
+          locale: NS,
+          inject: () => ({})
+        },
+        LiveActivityRow
+      );
+      const disposeDelegation = scope.slots.register(
         {
           name: "conversation.chat.node",
           key: "acp-delegation",
@@ -5958,8 +6109,12 @@ function apply(ctx) {
           })
         },
         DelegationRow
-      )
-    );
+      );
+      return () => {
+        disposeActivity?.();
+        disposeDelegation?.();
+      };
+    });
   });
   ctx.slots.inject(
     "settings.section",
