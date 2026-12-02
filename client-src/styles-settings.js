@@ -754,4 +754,80 @@ html[data-ds-theme-source="dark"] .dsh-acp-provider-icon img {
 .dsh-acp-session-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--dsw-alias-label-primary); font-size: 14px; line-height: 20px; }
 .dsh-acp-session-option > select { width: auto; max-width: 60%; }
 .dsh-acp-session-option > input { accent-color: var(--dsw-alias-state-business-primary); }
+
+.dsh-acp-logo-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 0;
+}
+.dsh-acp-logo-svg,
+.dsh-acp-logo-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+.dsh-acp-logo-letter {
+  font-family: var(--dsw-font-family-mono, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-acp-logo-badge {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  min-width: 11px;
+  height: 11px;
+  padding: 0 2px;
+  border-radius: 999px;
+  font-size: 8px;
+  line-height: 11px;
+  font-weight: 700;
+  text-align: center;
+  background: var(--dsw-alias-bg-layer-1, #1f2937);
+  color: var(--dsw-alias-label-primary);
+  border: 1px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.35));
+}
+.dsh-acp-rail-update-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-state-business-primary, #3b82f6);
+  flex-shrink: 0;
+}
+.dsh-acp-cli-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 0.5px solid rgba(59, 130, 246, 0.3);
+  background: rgba(59, 130, 246, 0.06);
+}
+.dsh-acp-cli-progress-label {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-acp-cli-progress-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-3, rgba(128, 128, 128, 0.2));
+  overflow: hidden;
+}
+.dsh-acp-cli-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--dsw-alias-state-business-primary, #3b82f6);
+  transition: width 160ms ease;
+}
+.dsh-acp-empty-state {
+  align-items: flex-start;
+  padding: 20px;
+}
 `;

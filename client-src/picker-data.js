@@ -1,4 +1,4 @@
-import { ACP_PREFIX, acpModelReasoning, parseModelDisplay } from './utils.js';
+import { ACP_PREFIX, acpModelReasoning, parseModelDisplay, resolveProviderIconKey } from './utils.js';
 
 function mapConfiguredAcpAgent(agent, liveGroup, externalBadge) {
   const providerId = agent.providerId || `${ACP_PREFIX}${agent.id}`;
@@ -20,12 +20,17 @@ function mapConfiguredAcpAgent(agent, liveGroup, externalBadge) {
     options: m.options || [],
     reasoning: acpModelReasoning(m, agent.models?.find((item) => item.id === m.id)),
   }));
-  // ACP runtime pins favorites to the top of the provider list.
+  // Pin favorites to the top of the provider list.
   mappedModels.sort((a, b) => (a.favorite === b.favorite ? 0 : a.favorite ? -1 : 1));
   return {
     id: providerId,
     tabId: providerId,
     acpAgentId: agent.id,
+    baseAgentId: agent.baseAgentId || agent.id,
+    registryAgentId: agent.registryAgentId || undefined,
+    icon: agent.icon || null,
+    authenticated: Boolean(agent.account?.authenticated || agent.acpAuthedAt),
+    binaryFound: agent.binaryFound !== false,
     name: agent.name || liveGroup?.name || providerId,
     vendor: agent.badge || externalBadge,
     isExternal: true,
@@ -34,26 +39,62 @@ function mapConfiguredAcpAgent(agent, liveGroup, externalBadge) {
   };
 }
 
-export function buildPickerCatalog({ groups, acpCatalog, accountProviderName, t }) {
+function assignProviderInstanceIndices(categories) {
+  const totals = new Map();
+  for (const cat of categories) {
+    const key = resolveProviderIconKey({
+      providerId: cat.id,
+      id: cat.acpAgentId || cat.id,
+      baseAgentId: cat.baseAgentId,
+      registryAgentId: cat.registryAgentId,
+    });
+    totals.set(key, (totals.get(key) || 0) + 1);
+  }
+  const seen = new Map();
+  for (const cat of categories) {
+    const key = resolveProviderIconKey({
+      providerId: cat.id,
+      id: cat.acpAgentId || cat.id,
+      baseAgentId: cat.baseAgentId,
+      registryAgentId: cat.registryAgentId,
+    });
+    const nextIdx = (seen.get(key) || 0) + 1;
+    seen.set(key, nextIdx);
+    cat.instanceIndex = (totals.get(key) || 0) > 1 ? nextIdx : null;
+  }
+}
+
+export function buildPickerCatalog({ groups, acpCatalog, accountProviderName, builtinFavorites, t }) {
   const stateGroupMap = new Map();
   const builtinCategories = [];
   const defaultBadge = t('agent.defaultBadge');
   const externalBadge = t('agent.externalBadge');
+  const favSet = builtinFavorites instanceof Set ? builtinFavorites : new Set(Array.isArray(builtinFavorites) ? builtinFavorites : []);
 
   for (const group of groups || []) {
     if (typeof group.id === 'string' && group.id.startsWith(ACP_PREFIX)) {
       stateGroupMap.set(group.id, group);
       continue;
     }
+    const models = (group.models || []).map((m) => ({
+      ...m,
+      reasoning: m.reasoning,
+      favorite: Boolean(m.favorite) || favSet.has(`${group.id}::${m.id}`) || favSet.has(m.id),
+    }));
+    models.sort((a, b) => (a.favorite === b.favorite ? 0 : a.favorite ? -1 : 1));
     builtinCategories.push({
       id: group.id,
       tabId: 'builtin',
       acpAgentId: null,
+      baseAgentId: 'builtin',
+      icon: null,
+      authenticated: true,
+      binaryFound: true,
       name: group.id === 'deepseek-account' ? accountProviderName : group.name,
       vendor: defaultBadge,
       isExternal: false,
       enabled: true,
-      models: (group.models || []).map((m) => ({ ...m, reasoning: m.reasoning })),
+      models,
     });
   }
 
@@ -70,10 +111,15 @@ export function buildPickerCatalog({ groups, acpCatalog, accountProviderName, t 
 
   for (const [providerId, liveGroup] of stateGroupMap.entries()) {
     if (seenProviders.has(providerId)) continue;
+    const acpAgentId = providerId.slice(ACP_PREFIX.length);
     acpCategories.push({
       id: providerId,
       tabId: providerId,
-      acpAgentId: providerId.slice(ACP_PREFIX.length),
+      acpAgentId,
+      baseAgentId: acpAgentId,
+      icon: null,
+      authenticated: true,
+      binaryFound: true,
       name: liveGroup.name || providerId,
       vendor: externalBadge,
       isExternal: true,
@@ -82,13 +128,30 @@ export function buildPickerCatalog({ groups, acpCatalog, accountProviderName, t 
     });
   }
 
+  assignProviderInstanceIndices(acpCategories);
+
   const categories = [...builtinCategories, ...acpCategories];
   const filterTabs = [
     ...(builtinCategories.length > 0
-      ? [{ id: 'builtin', label: t('agent.defaultName'), isExternal: false, enabled: true }]
+      ? [{
+          id: 'builtin',
+          label: t('agent.defaultName'),
+          baseAgentId: 'builtin',
+          isExternal: false,
+          enabled: true,
+          authenticated: true,
+          binaryFound: true,
+        }]
       : []),
     ...acpCategories.map((cat) => ({
       id: cat.id,
+      acpAgentId: cat.acpAgentId,
+      baseAgentId: cat.baseAgentId,
+      registryAgentId: cat.registryAgentId,
+      icon: cat.icon,
+      instanceIndex: cat.instanceIndex,
+      authenticated: cat.authenticated,
+      binaryFound: cat.binaryFound,
       label: cat.name,
       vendor: cat.vendor,
       isExternal: true,
@@ -116,9 +179,12 @@ export function resolveCurrentCategory(categories, currentProviderId, t) {
   const found = categories.find((c) => c.id === currentProviderId);
   if (found) return found;
   if (currentProviderId.startsWith(ACP_PREFIX)) {
+    const id = currentProviderId.slice(ACP_PREFIX.length);
     return {
       id: currentProviderId,
-      name: currentProviderId.slice(ACP_PREFIX.length),
+      acpAgentId: id,
+      baseAgentId: id,
+      name: id,
       vendor: 'ACP',
       isExternal: true,
       enabled: true,
@@ -126,6 +192,7 @@ export function resolveCurrentCategory(categories, currentProviderId, t) {
   }
   return {
     id: currentProviderId,
+    baseAgentId: 'builtin',
     name: t('agent.defaultName'),
     vendor: t('agent.defaultBadge'),
     isExternal: false,
@@ -136,16 +203,24 @@ export function resolveCurrentCategory(categories, currentProviderId, t) {
 export function filterPickerCategories(categories, effectiveActiveTab, query, rankByName) {
   const trimmed = query.trim();
   const needle = trimmed.toLowerCase();
+  if (trimmed) {
+    return categories
+      .map((cat) => {
+        const catMatch =
+          cat.name.toLowerCase().includes(needle)
+          || (cat.vendor && cat.vendor.toLowerCase().includes(needle));
+        const matchedModels = catMatch ? cat.models || [] : rankByName(cat.models || [], trimmed);
+        return { ...cat, models: matchedModels };
+      })
+      .filter((cat) => (cat.models || []).length > 0);
+  }
+  if (effectiveActiveTab === 'favorites') {
+    return categories
+      .map((cat) => ({ ...cat, models: (cat.models || []).filter((m) => m.favorite) }))
+      .filter((cat) => (cat.models || []).length > 0);
+  }
   return categories
     .filter((cat) => (effectiveActiveTab === 'builtin' ? !cat.isExternal : cat.id === effectiveActiveTab))
-    .map((cat) => {
-      if (!trimmed) return cat;
-      const catMatch =
-        cat.name.toLowerCase().includes(needle)
-        || (cat.vendor && cat.vendor.toLowerCase().includes(needle));
-      const matchedModels = catMatch ? cat.models || [] : rankByName(cat.models || [], trimmed);
-      return { ...cat, models: matchedModels };
-    })
     .filter((cat) => (cat.models || []).length > 0);
 }
 
@@ -251,35 +326,77 @@ function isSearchCursorAtStart(searchEl) {
   return searchEl.selectionStart === 0 && searchEl.selectionEnd === 0;
 }
 
+function isSearchCursorAtEnd(searchEl) {
+  if (!searchEl) return true;
+  if (!searchEl.value) return true;
+  return searchEl.selectionStart === searchEl.value.length && searchEl.selectionEnd === searchEl.value.length;
+}
+
 function handleFocusedTabKey(event, tabBtn, menuEl, searchEl) {
-  if (event.key === 'ArrowDown') {
+  if (event.key === 'ArrowRight') {
     event.preventDefault();
     searchEl?.focus();
     return;
   }
-  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
   event.preventDefault();
   const btns = Array.from(menuEl?.querySelectorAll('.dsh-acp-ms-tab') || []);
   const idx = btns.indexOf(tabBtn);
   if (idx < 0 || btns.length === 0) return;
-  const dir = event.key === 'ArrowRight' ? 1 : -1;
+  const dir = event.key === 'ArrowDown' ? 1 : -1;
   const next = btns[(idx + dir + btns.length) % btns.length];
   next?.focus();
   next?.click();
 }
 
-function handleTabHorizontalKey(event, tabBtn, menuEl, searchEl) {
+function handleFocusedEffortKey(event, effortBtn, menuEl, searchEl) {
+  if (event.key === 'ArrowLeft') {
+    event.preventDefault();
+    searchEl?.focus();
+    return;
+  }
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+  event.preventDefault();
+  const btns = Array.from(menuEl?.querySelectorAll('.dsh-acp-ms-effort-btn') || []);
+  const idx = btns.indexOf(effortBtn);
+  if (idx < 0 || btns.length === 0) return;
+  const dir = event.key === 'ArrowDown' ? 1 : -1;
+  const next = btns[(idx + dir + btns.length) % btns.length];
+  next?.focus();
+}
+
+function focusEffortPaneButton(menuEl) {
+  const btns = Array.from(menuEl?.querySelectorAll('.dsh-acp-ms-effort-btn') || []);
+  if (btns.length === 0) return false;
+  const active = menuEl?.querySelector('.dsh-acp-ms-effort-btn[data-active="true"]') || btns[0];
+  active?.focus();
+  return true;
+}
+
+function handleTabHorizontalKey(event, tabBtn, effortBtn, menuEl, searchEl) {
   if (tabBtn) {
     handleFocusedTabKey(event, tabBtn, menuEl, searchEl);
     return;
   }
-  if (event.key !== 'ArrowLeft') return;
+  if (effortBtn) {
+    handleFocusedEffortKey(event, effortBtn, menuEl, searchEl);
+    return;
+  }
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  if (event.target === searchEl && !isSearchCursorAtStart(searchEl)) return;
-  const btns = Array.from(menuEl?.querySelectorAll('.dsh-acp-ms-tab') || []);
-  if (btns.length > 0) {
-    event.preventDefault();
-    focusActiveTabButton(menuEl);
+  if (event.key === 'ArrowLeft') {
+    if (event.target === searchEl && !isSearchCursorAtStart(searchEl)) return;
+    const btns = Array.from(menuEl?.querySelectorAll('.dsh-acp-ms-tab') || []);
+    if (btns.length > 0) {
+      event.preventDefault();
+      focusActiveTabButton(menuEl);
+    }
+    return;
+  }
+  if (event.key === 'ArrowRight') {
+    if (event.target === searchEl && !isSearchCursorAtEnd(searchEl)) return;
+    if (focusEffortPaneButton(menuEl)) {
+      event.preventDefault();
+    }
   }
 }
 
@@ -336,10 +453,10 @@ function handleDigitShortcut(event, { busy, visibleModels, chooseModel }) {
 }
 
 function handleShortcutOrRouteKey(event, deps) {
-  const { tabBtn, busy, visibleModels, activeModelIndex, chooseModel, searchEl } = deps;
+  const { tabBtn, effortBtn, busy, visibleModels, activeModelIndex, chooseModel, searchEl } = deps;
   if (handleDigitShortcut(event, deps)) return;
   if (event.key === 'Enter') {
-    if (tabBtn) return;
+    if (tabBtn || effortBtn) return;
     const highlighted = visibleModels[activeModelIndex];
     if (!busy && highlighted) {
       event.preventDefault();
@@ -413,8 +530,13 @@ export function handlePickerKeyDown(event, deps) {
     return;
   }
   const tabBtn = isElement(event.target) ? event.target.closest('.dsh-acp-ms-tab') : null;
-  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || (tabBtn && event.key === 'ArrowDown')) {
-    handleTabHorizontalKey(event, tabBtn, menuEl, searchEl);
+  const effortBtn = isElement(event.target) ? event.target.closest('.dsh-acp-ms-effort-btn') : null;
+  if (
+    event.key === 'ArrowLeft'
+    || event.key === 'ArrowRight'
+    || ((tabBtn || effortBtn) && (event.key === 'ArrowDown' || event.key === 'ArrowUp'))
+  ) {
+    handleTabHorizontalKey(event, tabBtn, effortBtn, menuEl, searchEl);
     return;
   }
   if (isProviderTabCycleKey(event)) {
@@ -422,5 +544,5 @@ export function handlePickerKeyDown(event, deps) {
     return;
   }
   if (handleListMoveKey(event, deps)) return;
-  handleShortcutOrRouteKey(event, { ...deps, tabBtn });
+  handleShortcutOrRouteKey(event, { ...deps, tabBtn, effortBtn });
 }

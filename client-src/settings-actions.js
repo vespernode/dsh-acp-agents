@@ -253,6 +253,70 @@ export async function testAndSyncAgent({
   }
 }
 
+export async function checkCliUpdate({
+  agent,
+  rpc,
+  setBusyAction,
+  setBanner,
+  applyCatalog,
+  setCatalog,
+  mountedRef,
+  t,
+}) {
+  if (!agent) return;
+  setBusyAction?.(`check-update:${agent.id}`);
+  setBanner?.(null);
+  try {
+    const res = await rpc('agent/check-update', { id: agent.id, force: true });
+    if (!isMounted(mountedRef)) return;
+    if (res?.catalog) commitCatalog(applyCatalog, setCatalog, res.catalog);
+    const update = res?.update;
+    if (update?.supported === false) {
+      setBanner?.({ error: false, text: t('cli.unsupported') });
+    } else if (update?.updateAvailable && update?.latestVersion) {
+      setBanner?.({ error: false, text: t('cli.updateAvailable', { version: update.latestVersion }) });
+    } else {
+      setBanner?.({ error: false, text: t('cli.upToDate') });
+    }
+  } catch (err) {
+    if (isMounted(mountedRef)) {
+      setBanner?.({ error: true, text: t('cli.updateFailed', { message: err?.message || String(err) }) });
+    }
+  } finally {
+    if (isMounted(mountedRef)) setBusyAction?.('');
+  }
+}
+
+export async function startCliUpdate({
+  agent,
+  rpc,
+  setBusyAction,
+  setBanner,
+  applyCatalog,
+  setCatalog,
+  mountedRef,
+  t,
+}) {
+  if (!agent) return;
+  setBusyAction?.(`update-cli:${agent.id}`);
+  setBanner?.(null);
+  try {
+    const res = await rpc('agent/update-cli', { id: agent.id });
+    if (!isMounted(mountedRef)) return;
+    if (res?.catalog) commitCatalog(applyCatalog, setCatalog, res.catalog);
+    const update = res?.update;
+    if (update?.phase === 'failed' && update?.error) {
+      setBanner?.({ error: true, text: t('cli.updateFailed', { message: update.error }) });
+    }
+  } catch (err) {
+    if (isMounted(mountedRef)) {
+      setBanner?.({ error: true, text: t('cli.updateFailed', { message: err?.message || String(err) }) });
+    }
+  } finally {
+    if (isMounted(mountedRef)) setBusyAction?.('');
+  }
+}
+
 export async function startLoginFlow({
   selectedAgent,
   activeAuthMethod,

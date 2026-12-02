@@ -47,7 +47,18 @@ function renderSubagentToggleRow({ selectedAgent, busyAction, onToggleSubagent, 
   );
 }
 
-export function renderOverviewHeaderCard({ selectedAgent, account, busyAction, onTestAndSync, onAddAccount, onOpenConfirmDelete, onToggleSubagent, t }) {
+export function renderOverviewHeaderCard({
+  selectedAgent,
+  account,
+  busyAction,
+  onTestAndSync,
+  onCheckUpdate,
+  onUpdateCli,
+  onAddAccount,
+  onOpenConfirmDelete,
+  onToggleSubagent,
+  t,
+}) {
   const joinedArgs = joinArgsText(selectedAgent.args);
   const cmdTitle = selectedAgent.binaryPath
     ? `${selectedAgent.binaryPath} ${joinedArgs}`
@@ -56,6 +67,21 @@ export function renderOverviewHeaderCard({ selectedAgent, account, busyAction, o
     ? `$ ${selectedAgent.command} ${joinedArgs} \u00b7 ${selectedAgent.binaryPath}`
     : `$ ${selectedAgent.command} ${joinedArgs}`;
   const statusBadge = resolveAgentStatusBadge(selectedAgent, account, t);
+  const cliUpdate = selectedAgent.cliUpdate || null;
+  const displayVersion = cliUpdate?.currentVersion || selectedAgent.version || null;
+  const updatePhase = cliUpdate?.phase || 'idle';
+  const isUpdatingCli = ['checking', 'downloading', 'installing', 'verifying'].includes(updatePhase);
+  const canUpdateCli = cliUpdate?.supported !== false;
+  const updateProgressText =
+    updatePhase === 'checking'
+      ? t('cli.checking')
+      : updatePhase === 'downloading'
+        ? t('cli.downloading', { percent: String(cliUpdate?.progress ?? 0) })
+        : updatePhase === 'installing'
+          ? t('cli.installing')
+          : updatePhase === 'verifying'
+            ? t('cli.verifying')
+            : '';
 
   return h(
     'div',
@@ -71,7 +97,10 @@ export function renderOverviewHeaderCard({ selectedAgent, account, busyAction, o
           { className: 'dsh-acp-card-title-row' },
           h('h4', { className: 'dsh-acp-card-title' }, selectedAgent.name),
           h('span', { className: 'dsh-acp-badge' }, selectedAgent.badge || 'ACP'),
-          selectedAgent.version ? h('span', { className: 'dsh-acp-badge' }, `v${selectedAgent.version}`) : null,
+          displayVersion ? h('span', { className: 'dsh-acp-badge' }, `v${displayVersion}`) : null,
+          cliUpdate?.updateAvailable && cliUpdate?.latestVersion && !isUpdatingCli
+            ? h('span', { className: 'dsh-acp-badge', 'data-tone': 'plan' }, t('cli.updateAvailable', { version: cliUpdate.latestVersion }))
+            : null,
           h(
             'span',
             {
@@ -89,6 +118,22 @@ export function renderOverviewHeaderCard({ selectedAgent, account, busyAction, o
       ),
     ),
     h('div', { className: 'dsh-acp-cmd-bar', title: cmdTitle }, cmdDisplay),
+    isUpdatingCli
+      ? h(
+          'div',
+          { className: 'dsh-acp-cli-progress', role: 'status' },
+          h('span', { className: 'dsh-acp-cli-progress-label' }, updateProgressText),
+          h(
+            'div',
+            { className: 'dsh-acp-cli-progress-track' },
+            h('div', {
+              className: 'dsh-acp-cli-progress-fill',
+              'data-indeterminate': cliUpdate?.progress == null ? 'true' : undefined,
+              style: { width: `${Math.max(8, Math.min(100, cliUpdate?.progress ?? 35))}%` },
+            }),
+          ),
+        )
+      : null,
     renderSubagentToggleRow({ selectedAgent, busyAction, onToggleSubagent, t }),
     h(
       'div',
@@ -106,6 +151,37 @@ export function renderOverviewHeaderCard({ selectedAgent, account, busyAction, o
           },
           busyAction === `test:${selectedAgent.id}` ? t('action.testing') : t('action.test'),
         ),
+        canUpdateCli
+          ? h(
+              Button,
+              {
+                variant: 'outline',
+                size: 'sm',
+                icon: h(IconRefreshOutline16, { size: 14 }),
+                loading: busyAction === `check-update:${selectedAgent.id}` || updatePhase === 'checking',
+                disabled: isUpdatingCli,
+                onClick: () => void onCheckUpdate?.(selectedAgent),
+              },
+              busyAction === `check-update:${selectedAgent.id}` || updatePhase === 'checking'
+                ? t('cli.checking')
+                : t('cli.checkUpdate'),
+            )
+          : null,
+        canUpdateCli && (cliUpdate?.updateAvailable || isUpdatingCli)
+          ? h(
+              Button,
+              {
+                variant: 'primary',
+                size: 'sm',
+                loading: busyAction === `update-cli:${selectedAgent.id}` || isUpdatingCli,
+                disabled: isUpdatingCli,
+                onClick: () => void onUpdateCli?.(selectedAgent),
+              },
+              isUpdatingCli
+                ? t('cli.updating')
+                : t('cli.updateNow', { version: cliUpdate?.latestVersion || 'latest' }),
+            )
+          : null,
         selectedAgent.baseAgentId && selectedAgent.baseAgentId !== 'custom'
           ? h(
               Button,
@@ -122,15 +198,26 @@ export function renderOverviewHeaderCard({ selectedAgent, account, busyAction, o
       h(
         'div',
         { className: 'dsh-acp-card-actions' },
+        selectedAgent.builtin
+          ? h(
+              Button,
+              {
+                variant: 'outline',
+                size: 'sm',
+                onClick: () => onOpenConfirmDelete?.('reset'),
+              },
+              t('action.reset'),
+            )
+          : null,
         h(
           Button,
           {
             variant: 'outline',
             size: 'sm',
             icon: h(IconTrashOutline16, { size: 14 }),
-            onClick: onOpenConfirmDelete,
+            onClick: () => onOpenConfirmDelete?.('delete'),
           },
-          selectedAgent.builtin ? t('action.reset') : t('action.delete'),
+          t('action.delete'),
         ),
       ),
     ),

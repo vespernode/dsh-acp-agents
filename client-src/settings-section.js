@@ -13,12 +13,15 @@ import {
   IconRefreshOutline16,
 } from './primitives.js';
 import { BUILTIN_REGISTRY_IDS, copyTextToClipboard, maskEmail, safeHttpsIconUrl, unwrapSwitchChecked } from './utils.js';
+import { ProviderLogo } from './provider-icons.js';
 import {
   syncDraftFromAgent as syncAgentDraft,
   patchCatalogAgent,
   saveAgentPatch,
   toggleAgentEnabled,
   testAndSyncAgent,
+  checkCliUpdate,
+  startCliUpdate,
   startLoginFlow,
   saveApiKeyCredentials,
   respondLoginFlow,
@@ -38,7 +41,11 @@ function describeRailAgent(agent, t) {
   if (!agent.binaryFound) subParts.push(t('status.missing'));
   else if (acc?.authenticated) subParts.push(acc.email ? maskEmail(acc.email) : acc.plan || t('status.authenticated'));
   else subParts.push(t('status.unauthenticated'));
-  if (agent.version) subParts.push(`v${agent.version}`);
+  const ver = agent.cliUpdate?.currentVersion || agent.version;
+  if (ver) subParts.push(`v${ver}`);
+  if (agent.cliUpdate?.updateAvailable && agent.cliUpdate?.latestVersion) {
+    subParts.push(`\u2191 v${agent.cliUpdate.latestVersion}`);
+  }
   if (agent.enabled && agent.allowAsSubagent) subParts.push(t('subagent.badge'));
   if (agent.activeSessionCount > 0) subParts.push(t('status.activeSessions', { count: String(agent.activeSessionCount) }));
   return { dotState, subText: subParts.join(' · ') };
@@ -87,9 +94,20 @@ function renderAgentRailItem({ agent, idx, agents, railItemRefs, isSelected, bus
       h(
         'div',
         { className: 'dsh-acp-rail-title-row' },
+        h(ProviderLogo, {
+          id: agent.id,
+          baseAgentId: agent.baseAgentId,
+          registryAgentId: agent.registryAgentId,
+          iconUrl: agent.icon,
+          label: agent.name,
+          size: 15,
+        }),
         h(StateDot, { state: dotState, size: 10 }),
         // First text leaf is agent.name for Settings search indexing
         h('span', { className: 'dsh-acp-rail-name' }, agent.name),
+        agent.cliUpdate?.updateAvailable
+          ? h('span', { className: 'dsh-acp-rail-update-dot', title: t('cli.updateAvailable', { version: agent.cliUpdate.latestVersion }) })
+          : null,
       ),
       h('span', { className: 'dsh-acp-rail-sub' }, subText),
     ),
@@ -195,9 +213,9 @@ function buildSettingsPermissions(t) {
   ];
 }
 
-function useSettingsEffects({ refs, state, actions, host }) {
-  const { mountedRef, catalogSeqRef } = refs;
-  const { addModal, registryAgents, selectedAgent, flowActive, banner } = state;
+function useSettingsEffects({ refs, state, actions, host, t }) {
+  const { mountedRef, catalogSeqRef, prevUpdatePhasesRef } = refs;
+  const { addModal, registryAgents, selectedAgent, flowActive, banner, agents } = state;
   const {
     setRegistryAgents,
     syncAndClearView,
@@ -220,6 +238,55 @@ function useSettingsEffects({ refs, state, actions, host }) {
     if (!selectedAgent) return;
     syncAndClearView(selectedAgent);
   }, [selectedAgent?.id]);
+
+  const activeUpdaterIds = (agents || [])
+    .filter((a) => ['checking', 'downloading', 'installing', 'verifying'].includes(a?.cliUpdate?.phase))
+    .map((a) => a.id)
+    .join(',');
+
+  useEffect(() => {
+    const prev = prevUpdatePhasesRef.current;
+    for (const agent of agents || []) {
+      const nextPhase = agent?.cliUpdate?.phase || 'idle';
+      const oldPhase = prev.get(agent.id);
+      if (oldPhase && ['downloading', 'installing', 'verifying'].includes(oldPhase)) {
+        if (nextPhase === 'succeeded') {
+          setBanner({ error: false, text: t('cli.updateDone', { name: agent.name, version: agent.cliUpdate?.currentVersion || 'latest' }) });
+        } else if (nextPhase === 'failed') {
+          setBanner({ error: true, text: t('cli.updateFailed', { message: agent.cliUpdate?.error || '' }) });
+        }
+      }
+      prev.set(agent.id, nextPhase);
+    }
+  }, [agents, t]);
+
+  useEffect(() => {
+    if (!activeUpdaterIds) return undefined;
+    let cancelled = false;
+    let timerId = null;
+    const scheduleNext = () => {
+      if (cancelled || !mountedRef.current) return;
+      timerId = setTimeout(async () => {
+        if (cancelled || !mountedRef.current) return;
+        const reqSeq = catalogSeqRef.current;
+        try {
+          const res = await rpc('agent/update-status', {});
+          if (!cancelled && mountedRef.current && res?.catalog && catalogSeqRef.current === reqSeq) {
+            applyCatalog(res.catalog, reqSeq);
+          }
+        } catch {
+          // ignore transient poll failure
+        } finally {
+          scheduleNext();
+        }
+      }, 800);
+    };
+    scheduleNext();
+    return () => {
+      cancelled = true;
+      if (timerId !== null) clearTimeout(timerId);
+    };
+  }, [activeUpdaterIds, rpc, applyCatalog]);
 
   useEffect(() => {
     if (!flowActive) return undefined;
@@ -288,6 +355,7 @@ export function AgentsSettingsSection({ rpc, t }) {
   const railItemRefs = useRef([]);
   const mountedRef = useRef(true);
   const catalogSeqRef = useRef(0);
+  const prevUpdatePhasesRef = useRef(new Map());
   const timersRef = useRef(new Set());
   const cleanupsRef = useRef(new Set());
   const copiedTimerRef = useRef(null);
@@ -389,14 +457,15 @@ export function AgentsSettingsSection({ rpc, t }) {
   }, [syncDraftFromAgent]);
 
   useSettingsEffects({
-    refs: { mountedRef, catalogSeqRef },
-    state: { addModal, registryAgents, selectedAgent, flowActive: flowMeta.flowActive, banner },
+    refs: { mountedRef, catalogSeqRef, prevUpdatePhasesRef },
+    state: { addModal, registryAgents, selectedAgent, flowActive: flowMeta.flowActive, banner, agents },
     actions: {
       setRegistryAgents,
       syncAndClearView,
       setBanner,
     },
     host: { rpc, loadCatalog, applyCatalog },
+    t,
   });
 
   const actionCtx = {
@@ -490,17 +559,24 @@ export function AgentsSettingsSection({ rpc, t }) {
       if (mountedRef.current) setBusyAction('');
     }
   };
-  const deleteOrResetAgent = async () => {
+  const deleteOrResetAgent = async (mode) => {
     if (!selectedAgent) return;
+    const resolvedMode = mode === 'reset'
+      ? 'reset'
+      : mode === 'delete'
+        ? 'delete'
+        : selectedAgent.builtin
+          ? 'reset'
+          : 'delete';
     setBusyAction('delete');
     try {
-      const next = await rpc('agent/delete', { id: selectedAgent.id });
+      const next = await rpc('agent/delete', { id: selectedAgent.id, mode: resolvedMode });
       if (!mountedRef.current) return;
       applyCatalog(next);
       const updatedAgent = (next?.agents || []).find((a) => a.id === selectedAgent.id);
       if (updatedAgent) {
         syncAndClearView(updatedAgent);
-      } else if (!selectedAgent.builtin && next?.agents?.[0]) {
+      } else if (next?.agents?.[0]) {
         setSelectedId(next.agents[0].id);
       }
     } catch (err) {
@@ -569,8 +645,14 @@ export function AgentsSettingsSection({ rpc, t }) {
               onTestAndSync: (agent) => testAndSyncAgent({
                 agent, rpc, setBusyAction, setBanner, setProbeAuthAction, applyCatalog, registerCleanup, mountedRef, t,
               }),
+              onCheckUpdate: (agent) => checkCliUpdate({
+                agent, rpc, setBusyAction, setBanner, applyCatalog, mountedRef, t,
+              }),
+              onUpdateCli: (agent) => startCliUpdate({
+                agent, rpc, setBusyAction, setBanner, applyCatalog, mountedRef, t,
+              }),
               onAddAccount: () => setAddModal({ baseAgentId: selectedAgent.baseAgentId, name: `${selectedAgent.name} #2`, command: selectedAgent.command, showMore: false, registryQuery: '', error: null }),
-              onOpenConfirmDelete: () => setConfirmDelete(true),
+              onOpenConfirmDelete: (mode) => setConfirmDelete(mode || true),
             }),
             renderAccountAuthCard({
               selectedAgent, account, availableMethods, activeAuthMethod, setActiveAuthMethod, currentMethodDef,
@@ -599,7 +681,28 @@ export function AgentsSettingsSection({ rpc, t }) {
               onSaveRuntimeAndEnv: () => saveRuntimeAndEnv({ ...actionCtx, runtimeDraft, envBaselineRef, setRuntimeDraft }),
             }),
           )
-        : null,
+        : agents.length === 0 && !loading
+          ? h(
+              'div',
+              { className: 'dsh-acp-card dsh-acp-empty-state' },
+              h('h4', { className: 'dsh-acp-card-title' }, t('empty.noAgents')),
+              h('p', { className: 'dsh-acp-card-desc' }, t('empty.noAgentsHint')),
+              h(
+                'div',
+                { className: 'dsh-acp-card-actions' },
+                h(
+                  Button,
+                  {
+                    variant: 'primary',
+                    size: 'sm',
+                    icon: h(IconPlusOutline16, { size: 14 }),
+                    onClick: () => setAddModal({ baseAgentId: 'claude-code', name: '', command: '', showMore: false, registryQuery: '', error: null }),
+                  },
+                  t('page.addInstance'),
+                ),
+              ),
+            )
+          : null,
     ),
     renderDeleteResetModal({ confirmDelete, selectedAgent, busyAction, onClose: () => setConfirmDelete(false), onConfirm: deleteOrResetAgent, t }),
     renderAddAgentModal({

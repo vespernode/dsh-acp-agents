@@ -177,6 +177,21 @@ function rpcValue(response, fallbackMessage = "RPC error") {
 function deriveUniqueAgentId2(raw, existingIds, fallbackPrefix = "custom") {
   return deriveUniqueAgentId(raw, existingIds, fallbackPrefix);
 }
+function resolveProviderIconKey({ providerId, id, baseAgentId, registryAgentId } = {}) {
+  if (providerId === "builtin") return "builtin";
+  const raw = String(
+    baseAgentId || registryAgentId || (typeof providerId === "string" && providerId.startsWith("acp:") ? providerId.slice(4) : providerId) || id || ""
+  ).trim().toLowerCase();
+  if (!raw) return "custom";
+  if (raw === "antigravity-acp" || /^antigravity(?:-|$)/.test(raw)) return "antigravity";
+  if (raw === "claude-acp" || raw === "claude-code" || /^claude(?:-|$)/.test(raw)) return "claude-code";
+  if (raw === "codex-acp" || /^codex(?:-|$)/.test(raw) || raw === "openai") return "codex";
+  if (/^cursor(?:-|$)/.test(raw)) return "cursor";
+  if (/^devin(?:-|$)/.test(raw)) return "devin";
+  if (/^grok(?:-|$)/.test(raw)) return "grok-build";
+  if (raw === "builtin" || raw === "deepseek" || raw === "dsh") return "builtin";
+  return raw;
+}
 function safeHttpsIconUrl(raw) {
   const value = typeof raw === "string" ? raw.trim() : "";
   if (!value) return null;
@@ -325,25 +340,6 @@ function parseModelDisplay(name2, id = name2) {
   }
   return { title: tail, route: route || prefix, full };
 }
-var SHORT_EFFORT_MAP = {
-  low: "L",
-  medium: "M",
-  med: "M",
-  high: "H",
-  "extra high": "xH",
-  xhigh: "xH",
-  extra_high: "xH",
-  "extra-high": "xH",
-  max: "Max",
-  minimal: "Min",
-  min: "Min"
-};
-function shortEffortLabel(choice, defaultShortLabel, totalCount) {
-  if (totalCount <= 2) return choice.label;
-  if (choice.effort === void 0) return defaultShortLabel;
-  const key = String(choice.label || choice.effort || "").trim().toLowerCase();
-  return SHORT_EFFORT_MAP[key] ?? choice.label;
-}
 var REASONING_OPTION_KEY_RE = /effort|thought|thinking/i;
 function editableModelOptions(model) {
   return (model?.options || []).filter((option) => {
@@ -397,6 +393,19 @@ var zh = {
   "action.reset": "\u6062\u590D\u9ED8\u8BA4",
   "action.delete": "\u5220\u9664\u5B9E\u4F8B",
   "action.retry": "\u91CD\u8BD5",
+  "cli.checkUpdate": "\u68C0\u67E5\u66F4\u65B0",
+  "cli.checking": "\u68C0\u67E5\u66F4\u65B0\u4E2D\u2026",
+  "cli.updateNow": "\u66F4\u65B0\u5230 v{version}",
+  "cli.updating": "\u6B63\u5728\u66F4\u65B0 CLI\u2026",
+  "cli.upToDate": "\u5DF2\u662F\u6700\u65B0\u7248\u672C",
+  "cli.updateAvailable": "\u53D1\u73B0\u65B0\u7248\u672C v{version}",
+  "cli.downloading": "\u6B63\u5728\u4E0B\u8F7D {percent}%",
+  "cli.installing": "\u6B63\u5728\u89E3\u538B\u5E76\u5B89\u88C5\u2026",
+  "cli.verifying": "\u6B63\u5728\u9A8C\u8BC1 CLI \u53EF\u7528\u6027\u2026",
+  "cli.updateDone": "{name} \u5DF2\u66F4\u65B0\u81F3 v{version}",
+  "cli.updateFailed": "\u66F4\u65B0\u5931\u8D25\uFF1A{message}",
+  "cli.unsupported": "\u5F53\u524D CLI \u6682\u4E0D\u652F\u6301\u5E94\u7528\u5185\u81EA\u52A8\u66F4\u65B0",
+  "cli.versionLabel": "CLI v{version}",
   "section.account": "\u8D26\u53F7\u4E0E\u767B\u5F55\u8BA4\u8BC1",
   "section.accountDesc": "\u67E5\u770B\u5F53\u524D CLI \u767B\u5F55\u8D26\u53F7\u4E0E\u8BA2\u9605\u72B6\u6001\uFF0C\u652F\u6301\u6D4F\u89C8\u5668 OAuth \u767B\u5F55\u3001\u8BBE\u5907\u7801\u6388\u6743\u6216 API Key \u63A5\u5165\u3002",
   "section.models": "\u6A21\u578B\u7BA1\u7406",
@@ -449,7 +458,10 @@ var zh = {
   "modal.deleteTitle": "\u5220\u9664\u5B9E\u4F8B",
   "modal.resetTitle": "\u6062\u590D\u9ED8\u8BA4",
   "modal.deleteBody": "\u5C06\u6C38\u4E45\u5220\u9664\u5B9E\u4F8B\u300C{name}\u300D\u53CA\u5176\u5168\u90E8\u914D\u7F6E\u4E0E\u5DF2\u4FDD\u5B58\u51ED\u636E\uFF0C\u6B64\u64CD\u4F5C\u4E0D\u53EF\u64A4\u9500\u3002",
+  "modal.deleteBuiltinBody": "\u5C06\u5220\u9664\u5185\u5EFA\u5B9E\u4F8B\u300C{name}\u300D\u53CA\u5176\u914D\u7F6E\u4E0E\u51ED\u636E\u3002\u540E\u7EED\u4ECD\u53EF\u901A\u8FC7\u201C\u6DFB\u52A0\u8D26\u53F7 / Agent\u201D\u91CD\u65B0\u6DFB\u52A0\u3002",
   "modal.resetBody": "\u5C06\u91CD\u7F6E\u300C{name}\u300D\u4E3A\u9ED8\u8BA4\u914D\u7F6E\uFF1A\u81EA\u5B9A\u4E49\u547D\u4EE4\u3001\u542F\u52A8\u53C2\u6570\u3001\u73AF\u5883\u53D8\u91CF\u3001\u6A21\u578B\u5217\u8868\u4E0E\u5DF2\u4FDD\u5B58\u51ED\u636E\u5C06\u5168\u90E8\u6E05\u9664\uFF0C\u6B64\u64CD\u4F5C\u4E0D\u53EF\u64A4\u9500\u3002",
+  "empty.noAgents": "\u6682\u65E0\u5DF2\u914D\u7F6E\u7684 Agent \u5B9E\u4F8B",
+  "empty.noAgentsHint": "\u70B9\u51FB\u201C\u6DFB\u52A0\u8D26\u53F7 / Agent\u201D\u4EE5\u91CD\u65B0\u6DFB\u52A0\u5185\u5EFA\u667A\u80FD\u4F53\u6216\u8FDE\u63A5\u5916\u90E8 ACP Agent\u3002",
   "test.ok": "{name} \u8FDE\u63A5\u6210\u529F\uFF08{binary}\uFF09",
   "test.okSynced": "{name} \u8FDE\u63A5\u6210\u529F\uFF08{binary}\uFF09\xB7 \u540C\u6B65 {found} \u4E2A\u6A21\u578B\uFF0C\u65B0\u589E {added} \u4E2A",
   "test.failed": "{name} \u8FDE\u63A5\u5931\u8D25\uFF1A{error}",
@@ -474,7 +486,13 @@ var zh = {
   "menu.effort": "\u63A8\u7406\u7B49\u7EA7",
   "menu.aria": "Agent\u3001\u6A21\u578B\u4E0E\u63A8\u7406\u7B49\u7EA7",
   "menu.manageAgents": "\u7BA1\u7406 Agent \u4E0E\u8D26\u53F7\u8BBE\u7F6E\u2026",
-  "menu.inlineHint": "\u60AC\u505C\u884C\u53EF\u4E00\u6B65\u9009\u63A8\u7406",
+  "menu.inlineHint": "\u53F3\u4FA7\u8BBE\u7F6E\u63A8\u7406\u4E0E\u9009\u9879",
+  "picker.favorites": "\u5E38\u7528\u6536\u85CF",
+  "picker.favoritesEmpty": "\u6682\u65E0\u6536\u85CF\u6A21\u578B\uFF0C\u70B9\u51FB\u6A21\u578B\u53F3\u4FA7\u661F\u6807\u5373\u53EF\u52A0\u5165\u6536\u85CF\u3002",
+  "picker.starModel": "\u6536\u85CF\u6A21\u578B",
+  "picker.unstarModel": "\u53D6\u6D88\u6536\u85CF",
+  "picker.noEffort": "\u6B64\u6A21\u578B\u65E0\u9700\u914D\u7F6E\u63A8\u7406\u7B49\u7EA7",
+  "picker.optionsTitle": "\u6A21\u578B\u4E0E\u4F1A\u8BDD\u9009\u9879",
   "options.selectModelFirst": "\u9009\u4E2D\u6B64\u6A21\u578B\u540E\u53EF\u4FEE\u6539\u4F1A\u8BDD\u9009\u9879\u3002",
   "agent.defaultName": "DeepSeek Harness",
   "agent.builtinShort": "DSH \u5185\u7F6E",
@@ -553,6 +571,19 @@ var en = {
   "action.reset": "Reset Default",
   "action.delete": "Delete Instance",
   "action.retry": "Retry",
+  "cli.checkUpdate": "Check Update",
+  "cli.checking": "Checking\u2026",
+  "cli.updateNow": "Update to v{version}",
+  "cli.updating": "Updating CLI\u2026",
+  "cli.upToDate": "Up to date",
+  "cli.updateAvailable": "Update v{version} available",
+  "cli.downloading": "Downloading {percent}%",
+  "cli.installing": "Installing\u2026",
+  "cli.verifying": "Verifying CLI\u2026",
+  "cli.updateDone": "{name} updated to v{version}",
+  "cli.updateFailed": "Update failed: {message}",
+  "cli.unsupported": "In-app updates are not supported for this CLI",
+  "cli.versionLabel": "CLI v{version}",
   "section.account": "Account & Authentication",
   "section.accountDesc": "View signed-in account and subscription tier, or authenticate via browser OAuth, device code, or API key.",
   "section.models": "Models",
@@ -605,7 +636,10 @@ var en = {
   "modal.deleteTitle": "Delete Instance",
   "modal.resetTitle": "Reset to Defaults",
   "modal.deleteBody": 'Permanently delete the "{name}" instance together with all of its configuration and saved credentials. This cannot be undone.',
+  "modal.deleteBuiltinBody": 'Delete the built-in "{name}" instance together with its configuration and credentials. You can re-add it later via Add Account / Agent.',
   "modal.resetBody": 'Reset "{name}" to defaults: custom command, launch arguments, environment variables, model lists, and saved credentials will be cleared. This cannot be undone.',
+  "empty.noAgents": "No Agent instances configured",
+  "empty.noAgentsHint": 'Click "Add Account / Agent" to re-add a built-in provider or connect an external ACP agent.',
   "test.ok": "{name} connected ({binary})",
   "test.okSynced": "{name} connected ({binary}) \xB7 synced {found} models, {added} new",
   "test.failed": "{name} connection failed: {error}",
@@ -630,7 +664,13 @@ var en = {
   "menu.effort": "Effort",
   "menu.aria": "Agent, model, and reasoning effort",
   "menu.manageAgents": "Manage Agents & Accounts\u2026",
-  "menu.inlineHint": "Hover row for effort",
+  "menu.inlineHint": "Effort & options on right",
+  "picker.favorites": "Favorites",
+  "picker.favoritesEmpty": "No favorite models yet. Click the star on any model to pin it here.",
+  "picker.starModel": "Favorite model",
+  "picker.unstarModel": "Unfavorite model",
+  "picker.noEffort": "No reasoning effort levels",
+  "picker.optionsTitle": "Model & Session Options",
   "options.selectModelFirst": "Select this model to edit its session options.",
   "agent.defaultName": "DeepSeek Harness",
   "agent.builtinShort": "Built-in",
@@ -1423,6 +1463,82 @@ html[data-ds-theme-source="dark"] .dsh-acp-provider-icon img {
 .dsh-acp-session-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--dsw-alias-label-primary); font-size: 14px; line-height: 20px; }
 .dsh-acp-session-option > select { width: auto; max-width: 60%; }
 .dsh-acp-session-option > input { accent-color: var(--dsw-alias-state-business-primary); }
+
+.dsh-acp-logo-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 0;
+}
+.dsh-acp-logo-svg,
+.dsh-acp-logo-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+.dsh-acp-logo-letter {
+  font-family: var(--dsw-font-family-mono, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-acp-logo-badge {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  min-width: 11px;
+  height: 11px;
+  padding: 0 2px;
+  border-radius: 999px;
+  font-size: 8px;
+  line-height: 11px;
+  font-weight: 700;
+  text-align: center;
+  background: var(--dsw-alias-bg-layer-1, #1f2937);
+  color: var(--dsw-alias-label-primary);
+  border: 1px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.35));
+}
+.dsh-acp-rail-update-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-state-business-primary, #3b82f6);
+  flex-shrink: 0;
+}
+.dsh-acp-cli-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 0.5px solid rgba(59, 130, 246, 0.3);
+  background: rgba(59, 130, 246, 0.06);
+}
+.dsh-acp-cli-progress-label {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-acp-cli-progress-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-3, rgba(128, 128, 128, 0.2));
+  overflow: hidden;
+}
+.dsh-acp-cli-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--dsw-alias-state-business-primary, #3b82f6);
+  transition: width 160ms ease;
+}
+.dsh-acp-empty-state {
+  align-items: flex-start;
+  padding: 20px;
+}
 `;
 
 // client-src/styles-picker.js
@@ -1540,7 +1656,7 @@ var PICKER_CSS = `
   position: fixed;
   z-index: 1200;
   -webkit-app-region: no-drag;
-  width: 448px;
+  width: 396px;
   max-width: calc(100vw - 24px);
   height: auto;
   max-height: min(480px, calc(100vh - 12px - max(12px, var(--dsh-frame-overlay-top, 12px))));
@@ -1553,33 +1669,53 @@ var PICKER_CSS = `
   color: var(--dsw-alias-label-primary);
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+  transition: width var(--ds-transition-duration-fast, 120ms) var(--ds-ease-in-out, ease);
+}
+.dsh-acp-ms-menu[data-has-side-panel="true"] {
+  width: 576px;
 }
 
-/* Horizontal Agent Tabs */
-.dsh-acp-ms-tabs {
+.dsh-acp-ms-body {
   display: flex;
+  flex: 1 1 auto;
+  min-height: 220px;
+  max-height: 416px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* Left Vertical Provider Icon Sidebar */
+.dsh-acp-ms-sidebar {
+  width: 46px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
   align-items: center;
   gap: 4px;
-  padding: 8px 10px 6px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
-  overflow-x: auto;
-  overflow-y: hidden;
+  padding: 8px 5px;
+  border-right: 0.5px solid var(--dsw-alias-border-l1);
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.dsh-acp-ms-sidebar-sep {
+  width: 22px;
+  height: 1px;
+  background: var(--dsw-alias-border-l1);
+  margin: 2px 0;
   flex-shrink: 0;
 }
-.dsh-acp-ms-tab {
+.dsh-acp-ms-sidebar-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 10px;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
   border: 0.5px solid transparent;
-  border-radius: var(--dsw-radius-button-sm, 14px);
+  border-radius: var(--dsw-radius-sm, 8px);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 500;
-  white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
   outline: none;
@@ -1587,29 +1723,37 @@ var PICKER_CSS = `
               color var(--ds-transition-duration-fast, 100ms) var(--ds-ease-in-out, ease),
               border-color var(--ds-transition-duration-fast, 100ms) var(--ds-ease-in-out, ease);
 }
-.dsh-acp-ms-tab:hover,
-.dsh-acp-ms-tab:focus-visible {
+.dsh-acp-ms-sidebar-btn:hover,
+.dsh-acp-ms-sidebar-btn:focus-visible {
   background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
 }
-.dsh-acp-ms-tab[data-active="true"] {
+.dsh-acp-ms-sidebar-btn[data-active="true"] {
   background: var(--dsw-alias-interactive-bg-active);
   border-color: var(--dsw-alias-border-l2);
   color: var(--dsw-alias-label-primary);
 }
-.dsh-acp-ms-tab-dot {
-  width: 6px;
-  height: 6px;
+.dsh-acp-ms-sidebar-fav[data-active="true"] {
+  color: #f59e0b;
+}
+.dsh-acp-ms-sidebar-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 5px;
+  height: 5px;
   border-radius: 999px;
   background: var(--dsw-alias-label-tertiary);
-  flex-shrink: 0;
 }
-.dsh-acp-ms-tab-dot[data-enabled="true"] {
+.dsh-acp-ms-sidebar-dot[data-enabled="true"] {
   background: var(--dsw-alias-state-success-primary);
 }
-.dsh-acp-ms-tab-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
+.dsh-acp-ms-center {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
 }
 
 /* Integrated Borderless Search Row */
@@ -1871,63 +2015,107 @@ var PICKER_CSS = `
   height: 14px;
 }
 
-/* Inline Hover Effort Pills */
-.dsh-acp-ms-inline-efforts {
-  display: none;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
-  padding: 2px;
-  border-radius: var(--dsw-radius-compact, 6px);
-  background: var(--dsw-alias-interactive-bg-hover);
-  border: 0.5px solid var(--dsw-alias-border-l2);
-}
-.dsh-acp-ms-option:hover .dsh-acp-ms-inline-efforts,
-.dsh-acp-ms-option[data-active="true"] .dsh-acp-ms-inline-efforts,
-.dsh-acp-ms-option:focus-within .dsh-acp-ms-inline-efforts {
+/* Favorite Star Toggle & Right-Side Reasoning Effort Panel */
+.dsh-acp-ms-fav-btn {
   display: inline-flex;
-}
-.dsh-acp-ms-option[data-has-efforts="true"]:hover .dsh-acp-ms-row-idle-meta,
-.dsh-acp-ms-option[data-has-efforts="true"][data-active="true"] .dsh-acp-ms-row-idle-meta,
-.dsh-acp-ms-option[data-has-efforts="true"]:focus-within .dsh-acp-ms-row-idle-meta {
-  display: none;
-}
-@media (hover: none) {
-  .dsh-acp-ms-option[data-selected="true"] .dsh-acp-ms-inline-efforts,
-  .dsh-acp-ms-option[data-active="true"] .dsh-acp-ms-inline-efforts {
-    display: inline-flex;
-  }
-  .dsh-acp-ms-option[data-has-efforts="true"][data-selected="true"] .dsh-acp-ms-row-idle-meta,
-  .dsh-acp-ms-option[data-has-efforts="true"][data-active="true"] .dsh-acp-ms-row-idle-meta {
-    display: none;
-  }
-}
-.dsh-acp-ms-ef-pill {
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
   border: none;
   border-radius: var(--dsw-radius-xs, 4px);
   background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  font-size: 10.5px;
-  line-height: 15px;
-  font-weight: 500;
-  padding: 2px 5px;
+  color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
-  white-space: nowrap;
-  transition: background-color var(--ds-transition-duration-fast, 100ms) var(--ds-ease-in-out, ease),
-              color var(--ds-transition-duration-fast, 100ms) var(--ds-ease-in-out, ease);
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity var(--ds-transition-duration-fast, 100ms) ease,
+              color var(--ds-transition-duration-fast, 100ms) ease,
+              background-color var(--ds-transition-duration-fast, 100ms) ease;
 }
-.dsh-acp-ms-ef-pill:hover:not(:disabled) {
+.dsh-acp-ms-option:hover .dsh-acp-ms-fav-btn,
+.dsh-acp-ms-option[data-active="true"] .dsh-acp-ms-fav-btn,
+.dsh-acp-ms-option:focus-within .dsh-acp-ms-fav-btn,
+.dsh-acp-ms-fav-btn[data-fav="true"] {
+  opacity: 1;
+}
+.dsh-acp-ms-fav-btn:hover {
   background: var(--dsw-alias-interactive-bg-active);
   color: var(--dsw-alias-label-primary);
 }
-.dsh-acp-ms-ef-pill[data-active="true"] {
-  background: var(--dsw-alias-state-business-primary);
-  color: var(--dsw-alias-label-on-color);
+.dsh-acp-ms-fav-btn[data-fav="true"] {
+  color: #f59e0b;
+}
+
+.dsh-acp-ms-effort-pane {
+  width: 176px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 6px;
+  border-left: 0.5px solid var(--dsw-alias-border-l1);
+  overflow-y: auto;
+}
+.dsh-acp-ms-side-head {
+  padding: 2px 6px 4px;
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.25px;
+}
+.dsh-acp-ms-effort-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.dsh-acp-ms-effort-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12.5px;
+  line-height: 17px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transition: background-color var(--ds-transition-duration-fast, 100ms) var(--ds-ease-in-out, ease),
+              color var(--ds-transition-duration-fast, 100ms) var(--ds-ease-in-out, ease);
+}
+.dsh-acp-ms-effort-btn:hover:not(:disabled),
+.dsh-acp-ms-effort-btn:focus-visible:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-acp-ms-effort-btn[data-active="true"] {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 13%, transparent);
+  color: var(--dsw-alias-label-primary);
   font-weight: 600;
 }
-.dsh-acp-ms-ef-pill:disabled {
+.dsh-acp-ms-effort-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+.dsh-acp-ms-effort-btn-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh-acp-ms-side-sep {
+  height: 0.5px;
+  background: var(--dsw-alias-border-l1);
+  margin: 2px 4px;
 }
 
 .dsh-acp-ms-empty {
@@ -2048,11 +2236,15 @@ var PICKER_CSS = `
 }
 
 @media (max-width: 560px) {
-  .dsh-acp-ms-menu {
+  .dsh-acp-ms-menu,
+  .dsh-acp-ms-menu[data-has-side-panel="true"] {
     width: calc(100vw - 24px);
     height: auto;
     max-height: min(620px, calc(100vh - 12px - max(12px, var(--dsh-frame-overlay-top, 12px))));
     max-height: min(620px, calc(100dvh - 12px - max(12px, var(--dsh-frame-overlay-top, 12px))));
+  }
+  .dsh-acp-ms-effort-pane {
+    width: 142px;
   }
 }
 `;
@@ -2116,6 +2308,116 @@ function injectCss() {
       else node?.parentNode?.removeChild?.(node);
     }
   };
+}
+
+// client-src/provider-icons.js
+var SVG_SPECS = {
+  antigravity: {
+    viewBox: "0 0 16 16",
+    color: "#5b87bf",
+    d: "M14.1452 14.6818C14.9937 15.3182 16.2664 14.894 15.0997 13.7273C11.5998 10.3333 12.3421 1 7.99366 1C3.64518 1 4.3876 10.3333 0.887603 13.7273C-0.385123 15 0.993664 15.3182 1.84215 14.6818C5.13002 12.4545 4.9179 8.5303 7.99366 8.5303C11.0694 8.5303 10.8573 12.4545 14.1452 14.6818Z"
+  },
+  codex: {
+    viewBox: "0 0 24 24",
+    d: "M22.282 9.821a5.985 5.985 0 0 0-.516-4.91 6.046 6.046 0 0 0-6.51-2.9A6.065 6.065 0 0 0 4.981 4.18a5.985 5.985 0 0 0-3.998 2.9 6.046 6.046 0 0 0 .743 7.097 5.98 5.98 0 0 0 .51 4.911 6.051 6.051 0 0 0 6.515 2.9A5.985 5.985 0 0 0 13.26 24a6.056 6.056 0 0 0 5.772-4.206 5.99 5.99 0 0 0 3.997-2.9 6.056 6.056 0 0 0-.747-7.073zM13.26 22.43a4.476 4.476 0 0 1-2.876-1.04l.141-.081 4.779-2.758a.795.795 0 0 0 .392-.681v-6.737l2.02 1.168a.071.071 0 0 1 .038.052v5.583a4.504 4.504 0 0 1-4.494 4.494zM3.6 18.304a4.47 4.47 0 0 1-.535-3.014l.142.085 4.783 2.759a.771.771 0 0 0 .78 0l5.843-3.369v2.332a.08.08 0 0 1-.033.062L9.74 19.95a4.5 4.5 0 0 1-6.14-1.646zM2.34 7.896a4.485 4.485 0 0 1 2.366-1.973V11.6a.766.766 0 0 0 .388.676l5.815 3.355-2.02 1.168a.076.076 0 0 1-.071 0l-4.83-2.786A4.504 4.504 0 0 1 2.34 7.872zm16.597 3.855l-5.833-3.387L15.119 7.2a.076.076 0 0 1 .071 0l4.83 2.791a4.494 4.494 0 0 1-.676 8.105v-5.678a.79.79 0 0 0-.407-.667zm2.01-3.023l-.141-.085-4.774-2.782a.776.776 0 0 0-.785 0L9.409 9.23V6.897a.066.066 0 0 1 .028-.061l4.83-2.787a4.5 4.5 0 0 1 6.68 4.66zm-12.64 4.135l-2.02-1.164a.08.08 0 0 1-.038-.057V6.075a4.5 4.5 0 0 1 7.375-3.453l-.142.08L8.704 5.46a.795.795 0 0 0-.393.681zm1.097-2.365l2.602-1.5 2.607 1.5v2.999l-2.597 1.5-2.607-1.5z"
+  },
+  "claude-code": {
+    viewBox: "0 0 1200 1200",
+    color: "#d97757",
+    d: "M 233.959793 800.214905 L 468.644287 668.536987 L 472.590637 657.100647 L 468.644287 650.738403 L 457.208069 650.738403 L 417.986633 648.322144 L 283.892639 644.69812 L 167.597321 639.865845 L 54.926208 633.825623 L 26.577238 627.785339 L 3.3e-05 592.751709 L 2.73832 575.27533 L 26.577238 559.248352 L 60.724873 562.228149 L 136.187973 567.382629 L 249.422867 575.194763 L 331.570496 580.026978 L 453.261841 592.671082 L 472.590637 592.671082 L 475.328857 584.859009 L 468.724915 580.026978 L 463.570557 575.194763 L 346.389313 495.785217 L 219.543671 411.865906 L 153.100723 363.543762 L 117.181267 339.060425 L 99.060455 316.107361 L 91.248367 266.01355 L 123.865784 230.093994 L 167.677887 233.073853 L 178.872513 236.053772 L 223.248367 270.201477 L 318.040283 343.570496 L 441.825592 434.738342 L 459.946411 449.798706 L 467.194672 444.64447 L 468.080597 441.020203 L 459.946411 427.409485 L 392.617493 305.718323 L 320.778564 181.932983 L 288.80542 130.630859 L 280.348999 99.865845 C 277.369171 87.221436 275.194641 76.590698 275.194641 63.624268 L 312.322174 13.20813 L 332.8591 6.604126 L 382.389313 13.20813 L 403.248352 31.328979 L 434.013519 101.71814 L 483.865753 212.537048 L 561.181274 363.221497 L 583.812134 407.919434 L 595.892639 449.315491 L 600.40271 461.959839 L 608.214783 461.959839 L 608.214783 454.711609 L 614.577271 369.825623 L 626.335632 265.61084 L 637.771851 131.516846 L 641.718201 93.745117 L 660.402832 48.483276 L 697.530334 24.000122 L 726.52356 37.852417 L 750.362549 72 L 747.060486 94.067139 L 732.886047 186.201416 L 705.100708 330.52356 L 686.979919 427.167847 L 697.530334 427.167847 L 709.61084 415.087341 L 758.496704 350.174561 L 840.644348 247.490051 L 876.885925 206.738342 L 919.167847 161.71814 L 946.308838 140.29541 L 997.61084 140.29541 L 1035.38269 196.429626 L 1018.469849 254.416199 L 965.637634 321.422852 L 921.825562 378.201538 L 859.006714 462.765259 L 819.785278 530.41626 L 823.409424 535.812073 L 832.75177 534.92627 L 974.657776 504.724915 L 1051.328979 490.872559 L 1142.818848 475.167786 L 1184.214844 494.496582 L 1188.724854 514.147644 L 1172.456421 554.335693 L 1074.604126 578.496765 L 959.838989 601.449829 L 788.939636 641.879272 L 786.845764 643.409485 L 789.261841 646.389343 L 866.255127 653.637634 L 899.194702 655.409424 L 979.812134 655.409424 L 1129.932861 666.604187 L 1169.154419 692.537109 L 1192.671265 724.268677 L 1188.724854 748.429688 L 1128.322144 779.194641 L 1046.818848 759.865845 L 856.590759 714.604126 L 791.355774 698.335754 L 782.335693 698.335754 L 782.335693 703.731567 L 836.69812 756.885986 L 936.322205 846.845581 L 1061.073975 962.81897 L 1067.436279 991.490112 L 1051.409424 1014.120911 L 1034.496704 1011.704712 L 924.885986 929.234924 L 882.604126 892.107544 L 786.845764 811.48999 L 780.483276 811.48999 L 780.483276 819.946289 L 802.550415 852.241699 L 919.087341 1027.409424 L 925.127625 1081.127686 L 916.671204 1098.604126 L 886.469849 1109.154419 L 853.288696 1103.114136 L 785.073914 1007.355835 L 714.684631 899.516785 L 657.906067 802.872498 L 650.979858 806.81897 L 617.476624 1167.704834 L 601.771851 1186.147705 L 565.530212 1200 L 535.328857 1177.046997 L 519.302124 1139.919556 L 535.328857 1066.550537 L 554.657776 970.792053 L 570.362488 894.68457 L 584.536926 800.134277 L 592.993347 768.724976 L 592.429626 766.630859 L 585.503479 767.516968 L 514.22821 865.369263 L 405.825531 1011.865906 L 320.053711 1103.677979 L 299.516815 1111.812256 L 263.919525 1093.369263 L 267.221497 1060.429688 L 287.114136 1031.114136 L 405.825531 880.107361 L 477.422913 786.52356 L 523.651062 732.483276 L 523.328918 724.671265 L 520.590698 724.671265 L 205.288605 929.395935 L 149.154434 936.644409 L 124.993355 914.01355 L 127.973183 876.885986 L 139.409409 864.80542 L 234.201385 799.570435 L 233.879227 799.8927 Z"
+  },
+  cursor: {
+    viewBox: "0 0 466.73 532.09",
+    d: "M457.43,125.94L244.42,2.96c-6.84-3.95-15.28-3.95-22.12,0L9.3,125.94c-5.75,3.32-9.3,9.46-9.3,16.11v247.99c0,6.65,3.55,12.79,9.3,16.11l213.01,122.98c6.84,3.95,15.28,3.95,22.12,0l213.01-122.98c5.75-3.32,9.3-9.46,9.3-16.11v-247.99c0-6.65-3.55-12.79-9.3-16.11h-.01ZM444.05,151.99l-205.63,356.16c-1.39,2.4-5.06,1.42-5.06-1.36v-233.21c0-4.66-2.49-8.97-6.53-11.31L24.87,145.67c-2.4-1.39-1.42-5.06,1.36-5.06h411.26c5.84,0,9.49,6.33,6.57,11.39h-.01Z"
+  },
+  devin: {
+    viewBox: "0 0 263 300",
+    color: "#12b886",
+    d: "M1.84577e-10 100.797V38.6224C1.88813e-05 35.8899 1.45777 33.365 3.82414 31.9988L57.6539 0.920185C60.0203 -0.446051 62.9358 -0.446051 65.3022 0.920185L119.132 31.9988C121.498 33.3651 122.956 35.8899 122.956 38.6224V70.375C123.192 80.9262 128.769 91.103 138.577 96.7655C148.384 102.428 159.986 102.169 169.242 97.0979L196.74 81.2217C199.107 79.8554 202.022 79.8554 204.388 81.2217L258.218 112.3C260.585 113.667 262.042 116.191 262.042 118.924V181.081C262.042 183.814 260.585 186.339 258.218 187.705L204.388 218.783C202.022 220.15 199.107 220.15 196.74 218.783L169.464 203.036C160.173 197.847 148.465 197.536 138.579 203.244C128.772 208.906 123.195 219.083 122.959 229.634V261.378C122.959 264.111 121.501 266.635 119.135 268.002L65.3048 299.08C62.9384 300.447 60.0229 300.447 57.6566 299.08L3.82673 268.002C1.46036 266.635 0.00260562 264.111 0.00260562 261.378V199.221C0.0026245 196.488 1.46038 193.963 3.82675 192.597L57.6565 161.519C60.0229 160.152 62.9384 160.152 65.3048 161.519L92.8656 177.431C102.11 182.467 113.679 182.711 123.463 177.062C133.349 171.355 138.934 161.06 139.086 150.419C138.85 139.868 133.274 128.601 123.466 122.938C113.658 117.276 102.056 117.534 92.8007 122.606L65.1758 138.645C62.7991 140.025 59.8649 140.024 57.4894 138.642L3.80216 107.407C1.44816 106.038 -1.88809e-05 103.52 1.84577e-10 100.797Z"
+  },
+  "grok-build": {
+    viewBox: "0 0 16 16",
+    d: "M0.58392448,14.9254204 L0.8326,14.66295 C2.004465,13.42985 3.1678,12.2082 2.45814,10.48105 C1.50813,8.1701 2.061355,5.4619 3.820575,3.70057 C5.6495,1.8709 8.3431,1.40957 10.59295,2.336505 C11.0907,2.52161 11.5245,2.785025 11.86295,3.02993 L9.98425,3.89849 C8.235,3.163775 6.23115,3.66355 5.0081,4.88809 C3.354105,6.5426 3.019895,9.4117 4.95835,11.2656 L-0.335,15.99995 C-0.066496,15.62975 0.2538896,15.275934 0.58392448,14.9254204 Z M14.0391,2.288155 L16.33165,2.57749377e-12 L16.20795,0.172288 C14.4658,2.574355 13.6153,3.749045 14.29795,6.6879 C14.76445,8.68415 14.261,10.90255 12.63545,12.53005 C10.5861,14.58325 7.3066,15.0403 4.6059,13.19215 L6.48885,12.3193 C8.2125,12.99705 10.0983,12.69945 11.4536,11.34255 C12.80895,9.9856 13.1133,8.00925 12.4321,6.3647 C12.30265,6.05285 11.9144,5.97455 11.64275,6.1753 L6.102,10.27035 L14.0391,2.288155 Z"
+  },
+  builtin: {
+    viewBox: "0 0 16 16",
+    color: "#4f7df3",
+    d: "M8 1.5l1.65 4.85L14.5 8l-4.85 1.65L8 14.5l-1.65-4.85L1.5 8l4.85-1.65L8 1.5z"
+  }
+};
+function ProviderLogo({
+  providerId,
+  id,
+  baseAgentId,
+  registryAgentId,
+  iconUrl,
+  label = "",
+  instanceIndex = null,
+  size = 16,
+  className = ""
+}) {
+  const key = resolveProviderIconKey({ providerId, id, baseAgentId, registryAgentId });
+  const spec = SVG_SPECS[key];
+  const safeUrl = !spec ? safeHttpsIconUrl(iconUrl) : null;
+  const letter = (String(label || id || key || "A").trim()[0] || "A").toUpperCase();
+  let mark;
+  if (spec) {
+    mark = h(
+      "svg",
+      {
+        width: size,
+        height: size,
+        viewBox: spec.viewBox,
+        fill: "currentColor",
+        "aria-hidden": "true",
+        className: "dsh-acp-logo-svg",
+        style: spec.color ? { color: spec.color } : void 0
+      },
+      h("path", { d: spec.d })
+    );
+  } else if (safeUrl) {
+    mark = h("img", {
+      src: safeUrl,
+      alt: "",
+      className: "dsh-acp-logo-img",
+      width: size,
+      height: size,
+      onError: (e) => {
+        if (e?.currentTarget?.style) e.currentTarget.style.display = "none";
+      }
+    });
+  } else {
+    mark = h("span", { className: "dsh-acp-logo-letter", "aria-hidden": "true" }, letter);
+  }
+  return h(
+    "span",
+    {
+      className: `dsh-acp-logo-wrap${className ? ` ${className}` : ""}`,
+      style: { width: size, height: size },
+      "data-provider-icon": key
+    },
+    mark,
+    instanceIndex && instanceIndex > 1 ? h("span", { className: "dsh-acp-logo-badge", "aria-hidden": "true" }, String(instanceIndex)) : null
+  );
+}
+function StarIcon({ filled = false, size = 13 }) {
+  return h(
+    "svg",
+    {
+      width: size,
+      height: size,
+      viewBox: "0 0 16 16",
+      "aria-hidden": "true",
+      className: "dsh-acp-star-svg"
+    },
+    h("path", {
+      d: "M8 1.5l1.95 3.96 4.37.63-3.16 3.08.75 4.35L8 11.46l-3.91 2.06.75-4.35L1.68 6.09l4.37-.63L8 1.5z",
+      fill: filled ? "currentColor" : "none",
+      stroke: "currentColor",
+      strokeWidth: 1.35,
+      strokeLinejoin: "round"
+    })
+  );
 }
 
 // client-src/settings-actions.js
@@ -2352,6 +2654,68 @@ async function testAndSyncAgent({
       setProbeAuthAction?.(null);
       setBusyAction?.("");
     }
+  }
+}
+async function checkCliUpdate({
+  agent,
+  rpc,
+  setBusyAction,
+  setBanner,
+  applyCatalog,
+  setCatalog,
+  mountedRef,
+  t
+}) {
+  if (!agent) return;
+  setBusyAction?.(`check-update:${agent.id}`);
+  setBanner?.(null);
+  try {
+    const res = await rpc("agent/check-update", { id: agent.id, force: true });
+    if (!isMounted(mountedRef)) return;
+    if (res?.catalog) commitCatalog(applyCatalog, setCatalog, res.catalog);
+    const update = res?.update;
+    if (update?.supported === false) {
+      setBanner?.({ error: false, text: t("cli.unsupported") });
+    } else if (update?.updateAvailable && update?.latestVersion) {
+      setBanner?.({ error: false, text: t("cli.updateAvailable", { version: update.latestVersion }) });
+    } else {
+      setBanner?.({ error: false, text: t("cli.upToDate") });
+    }
+  } catch (err) {
+    if (isMounted(mountedRef)) {
+      setBanner?.({ error: true, text: t("cli.updateFailed", { message: err?.message || String(err) }) });
+    }
+  } finally {
+    if (isMounted(mountedRef)) setBusyAction?.("");
+  }
+}
+async function startCliUpdate({
+  agent,
+  rpc,
+  setBusyAction,
+  setBanner,
+  applyCatalog,
+  setCatalog,
+  mountedRef,
+  t
+}) {
+  if (!agent) return;
+  setBusyAction?.(`update-cli:${agent.id}`);
+  setBanner?.(null);
+  try {
+    const res = await rpc("agent/update-cli", { id: agent.id });
+    if (!isMounted(mountedRef)) return;
+    if (res?.catalog) commitCatalog(applyCatalog, setCatalog, res.catalog);
+    const update = res?.update;
+    if (update?.phase === "failed" && update?.error) {
+      setBanner?.({ error: true, text: t("cli.updateFailed", { message: update.error }) });
+    }
+  } catch (err) {
+    if (isMounted(mountedRef)) {
+      setBanner?.({ error: true, text: t("cli.updateFailed", { message: err?.message || String(err) }) });
+    }
+  } finally {
+    if (isMounted(mountedRef)) setBusyAction?.("");
   }
 }
 async function startLoginFlow({
@@ -2978,11 +3342,28 @@ function renderSubagentToggleRow({ selectedAgent, busyAction, onToggleSubagent, 
     })
   );
 }
-function renderOverviewHeaderCard({ selectedAgent, account, busyAction, onTestAndSync, onAddAccount, onOpenConfirmDelete, onToggleSubagent, t }) {
+function renderOverviewHeaderCard({
+  selectedAgent,
+  account,
+  busyAction,
+  onTestAndSync,
+  onCheckUpdate,
+  onUpdateCli,
+  onAddAccount,
+  onOpenConfirmDelete,
+  onToggleSubagent,
+  t
+}) {
   const joinedArgs = joinArgsText(selectedAgent.args);
   const cmdTitle = selectedAgent.binaryPath ? `${selectedAgent.binaryPath} ${joinedArgs}` : `$ ${selectedAgent.command} ${joinedArgs}`;
   const cmdDisplay = selectedAgent.binaryPath ? `$ ${selectedAgent.command} ${joinedArgs} \xB7 ${selectedAgent.binaryPath}` : `$ ${selectedAgent.command} ${joinedArgs}`;
   const statusBadge = resolveAgentStatusBadge(selectedAgent, account, t);
+  const cliUpdate = selectedAgent.cliUpdate || null;
+  const displayVersion = cliUpdate?.currentVersion || selectedAgent.version || null;
+  const updatePhase = cliUpdate?.phase || "idle";
+  const isUpdatingCli = ["checking", "downloading", "installing", "verifying"].includes(updatePhase);
+  const canUpdateCli = cliUpdate?.supported !== false;
+  const updateProgressText = updatePhase === "checking" ? t("cli.checking") : updatePhase === "downloading" ? t("cli.downloading", { percent: String(cliUpdate?.progress ?? 0) }) : updatePhase === "installing" ? t("cli.installing") : updatePhase === "verifying" ? t("cli.verifying") : "";
   return h(
     "div",
     { className: "dsh-acp-card" },
@@ -2997,7 +3378,8 @@ function renderOverviewHeaderCard({ selectedAgent, account, busyAction, onTestAn
           { className: "dsh-acp-card-title-row" },
           h("h4", { className: "dsh-acp-card-title" }, selectedAgent.name),
           h("span", { className: "dsh-acp-badge" }, selectedAgent.badge || "ACP"),
-          selectedAgent.version ? h("span", { className: "dsh-acp-badge" }, `v${selectedAgent.version}`) : null,
+          displayVersion ? h("span", { className: "dsh-acp-badge" }, `v${displayVersion}`) : null,
+          cliUpdate?.updateAvailable && cliUpdate?.latestVersion && !isUpdatingCli ? h("span", { className: "dsh-acp-badge", "data-tone": "plan" }, t("cli.updateAvailable", { version: cliUpdate.latestVersion })) : null,
           h(
             "span",
             {
@@ -3013,6 +3395,20 @@ function renderOverviewHeaderCard({ selectedAgent, account, busyAction, onTestAn
       )
     ),
     h("div", { className: "dsh-acp-cmd-bar", title: cmdTitle }, cmdDisplay),
+    isUpdatingCli ? h(
+      "div",
+      { className: "dsh-acp-cli-progress", role: "status" },
+      h("span", { className: "dsh-acp-cli-progress-label" }, updateProgressText),
+      h(
+        "div",
+        { className: "dsh-acp-cli-progress-track" },
+        h("div", {
+          className: "dsh-acp-cli-progress-fill",
+          "data-indeterminate": cliUpdate?.progress == null ? "true" : void 0,
+          style: { width: `${Math.max(8, Math.min(100, cliUpdate?.progress ?? 35))}%` }
+        })
+      )
+    ) : null,
     renderSubagentToggleRow({ selectedAgent, busyAction, onToggleSubagent, t }),
     h(
       "div",
@@ -3030,6 +3426,29 @@ function renderOverviewHeaderCard({ selectedAgent, account, busyAction, onTestAn
           },
           busyAction === `test:${selectedAgent.id}` ? t("action.testing") : t("action.test")
         ),
+        canUpdateCli ? h(
+          Button,
+          {
+            variant: "outline",
+            size: "sm",
+            icon: h(IconRefreshOutline162, { size: 14 }),
+            loading: busyAction === `check-update:${selectedAgent.id}` || updatePhase === "checking",
+            disabled: isUpdatingCli,
+            onClick: () => void onCheckUpdate?.(selectedAgent)
+          },
+          busyAction === `check-update:${selectedAgent.id}` || updatePhase === "checking" ? t("cli.checking") : t("cli.checkUpdate")
+        ) : null,
+        canUpdateCli && (cliUpdate?.updateAvailable || isUpdatingCli) ? h(
+          Button,
+          {
+            variant: "primary",
+            size: "sm",
+            loading: busyAction === `update-cli:${selectedAgent.id}` || isUpdatingCli,
+            disabled: isUpdatingCli,
+            onClick: () => void onUpdateCli?.(selectedAgent)
+          },
+          isUpdatingCli ? t("cli.updating") : t("cli.updateNow", { version: cliUpdate?.latestVersion || "latest" })
+        ) : null,
         selectedAgent.baseAgentId && selectedAgent.baseAgentId !== "custom" ? h(
           Button,
           {
@@ -3044,15 +3463,24 @@ function renderOverviewHeaderCard({ selectedAgent, account, busyAction, onTestAn
       h(
         "div",
         { className: "dsh-acp-card-actions" },
+        selectedAgent.builtin ? h(
+          Button,
+          {
+            variant: "outline",
+            size: "sm",
+            onClick: () => onOpenConfirmDelete?.("reset")
+          },
+          t("action.reset")
+        ) : null,
         h(
           Button,
           {
             variant: "outline",
             size: "sm",
             icon: h(IconTrashOutline162, { size: 14 }),
-            onClick: onOpenConfirmDelete
+            onClick: () => onOpenConfirmDelete?.("delete")
           },
-          selectedAgent.builtin ? t("action.reset") : t("action.delete")
+          t("action.delete")
         )
       )
     )
@@ -3385,7 +3813,7 @@ function renderRuntimeEnvCard({
 
 // client-src/settings-modals.js
 function renderProviderTypeCard({ card, selected, onSelect }) {
-  const iconUrl = safeHttpsIconUrl(card.icon);
+  const isRegistry = typeof card.id === "string" && card.id.startsWith("registry:");
   return h(
     "button",
     {
@@ -3399,16 +3827,14 @@ function renderProviderTypeCard({ card, selected, onSelect }) {
     h(
       "span",
       { className: "dsh-acp-provider-icon", "aria-hidden": true },
-      h("span", { className: "dsh-acp-provider-icon-letter" }, card.mono || String(card.label || "?").slice(0, 1).toUpperCase()),
-      iconUrl ? h("img", {
-        src: iconUrl,
-        alt: "",
-        decoding: "async",
-        referrerPolicy: "no-referrer",
-        onError: (e) => {
-          e.currentTarget.style.display = "none";
-        }
-      }) : null
+      h(ProviderLogo, {
+        id: card.id,
+        baseAgentId: isRegistry ? void 0 : card.id,
+        registryAgentId: isRegistry ? card.id.slice(9) : void 0,
+        iconUrl: card.icon,
+        label: card.mono || card.label,
+        size: 16
+      })
     ),
     h("span", { className: "dsh-acp-provider-name" }, card.label),
     selected ? h(IconCheckOutlineRegular, { className: "dsh-acp-provider-check", size: 14 }) : null
@@ -3416,12 +3842,14 @@ function renderProviderTypeCard({ card, selected, onSelect }) {
 }
 function renderDeleteResetModal({ confirmDelete, selectedAgent, busyAction, onClose, onConfirm, t }) {
   if (!confirmDelete || !selectedAgent) return null;
+  const mode = confirmDelete === "delete" ? "delete" : confirmDelete === "reset" ? "reset" : selectedAgent.builtin ? "reset" : "delete";
+  const body = mode === "reset" ? t("modal.resetBody", { name: selectedAgent.name }) : selectedAgent.builtin ? t("modal.deleteBuiltinBody", { name: selectedAgent.name }) : t("modal.deleteBody", { name: selectedAgent.name });
   return h(
     Modal,
     {
       open: true,
       onClose,
-      title: selectedAgent.builtin ? t("modal.resetTitle") : t("modal.deleteTitle"),
+      title: mode === "reset" ? t("modal.resetTitle") : t("modal.deleteTitle"),
       closeLabel: t("modal.close"),
       footer: h(
         "div",
@@ -3429,16 +3857,12 @@ function renderDeleteResetModal({ confirmDelete, selectedAgent, busyAction, onCl
         h(Button, { variant: "outline", size: "sm", onClick: onClose }, t("modal.cancel")),
         h(
           Button,
-          { variant: "primary", size: "sm", loading: busyAction === "delete", onClick: () => void onConfirm() },
-          selectedAgent.builtin ? t("action.reset") : t("action.delete")
+          { variant: "primary", size: "sm", loading: busyAction === "delete", onClick: () => void onConfirm(mode) },
+          mode === "reset" ? t("action.reset") : t("action.delete")
         )
       )
     },
-    h(
-      "p",
-      { style: { margin: 0 } },
-      selectedAgent.builtin ? t("modal.resetBody", { name: selectedAgent.name }) : t("modal.deleteBody", { name: selectedAgent.name })
-    )
+    h("p", { style: { margin: 0 } }, body)
   );
 }
 function renderAddAgentModal({ addModal, setAddModal, registryAgents, registryCards, busyAction, idPrefix, onCreate, t }) {
@@ -3548,7 +3972,11 @@ function describeRailAgent(agent, t) {
   if (!agent.binaryFound) subParts.push(t("status.missing"));
   else if (acc?.authenticated) subParts.push(acc.email ? maskEmail(acc.email) : acc.plan || t("status.authenticated"));
   else subParts.push(t("status.unauthenticated"));
-  if (agent.version) subParts.push(`v${agent.version}`);
+  const ver = agent.cliUpdate?.currentVersion || agent.version;
+  if (ver) subParts.push(`v${ver}`);
+  if (agent.cliUpdate?.updateAvailable && agent.cliUpdate?.latestVersion) {
+    subParts.push(`\u2191 v${agent.cliUpdate.latestVersion}`);
+  }
   if (agent.enabled && agent.allowAsSubagent) subParts.push(t("subagent.badge"));
   if (agent.activeSessionCount > 0) subParts.push(t("status.activeSessions", { count: String(agent.activeSessionCount) }));
   return { dotState, subText: subParts.join(" \xB7 ") };
@@ -3595,9 +4023,18 @@ function renderAgentRailItem({ agent, idx, agents, railItemRefs, isSelected, bus
       h(
         "div",
         { className: "dsh-acp-rail-title-row" },
+        h(ProviderLogo, {
+          id: agent.id,
+          baseAgentId: agent.baseAgentId,
+          registryAgentId: agent.registryAgentId,
+          iconUrl: agent.icon,
+          label: agent.name,
+          size: 15
+        }),
         h(StateDot, { state: dotState, size: 10 }),
         // First text leaf is agent.name for Settings search indexing
-        h("span", { className: "dsh-acp-rail-name" }, agent.name)
+        h("span", { className: "dsh-acp-rail-name" }, agent.name),
+        agent.cliUpdate?.updateAvailable ? h("span", { className: "dsh-acp-rail-update-dot", title: t("cli.updateAvailable", { version: agent.cliUpdate.latestVersion }) }) : null
       ),
       h("span", { className: "dsh-acp-rail-sub" }, subText)
     ),
@@ -3686,9 +4123,9 @@ function buildSettingsPermissions(t) {
     { id: "auto-allow", label: t("field.permission.all") }
   ];
 }
-function useSettingsEffects({ refs, state, actions, host }) {
-  const { mountedRef, catalogSeqRef } = refs;
-  const { addModal, registryAgents, selectedAgent, flowActive, banner } = state;
+function useSettingsEffects({ refs, state, actions, host, t }) {
+  const { mountedRef, catalogSeqRef, prevUpdatePhasesRef } = refs;
+  const { addModal, registryAgents, selectedAgent, flowActive, banner, agents } = state;
   const {
     setRegistryAgents,
     syncAndClearView,
@@ -3714,6 +4151,48 @@ function useSettingsEffects({ refs, state, actions, host }) {
     if (!selectedAgent) return;
     syncAndClearView(selectedAgent);
   }, [selectedAgent?.id]);
+  const activeUpdaterIds = (agents || []).filter((a) => ["checking", "downloading", "installing", "verifying"].includes(a?.cliUpdate?.phase)).map((a) => a.id).join(",");
+  useEffect(() => {
+    const prev = prevUpdatePhasesRef.current;
+    for (const agent of agents || []) {
+      const nextPhase = agent?.cliUpdate?.phase || "idle";
+      const oldPhase = prev.get(agent.id);
+      if (oldPhase && ["downloading", "installing", "verifying"].includes(oldPhase)) {
+        if (nextPhase === "succeeded") {
+          setBanner({ error: false, text: t("cli.updateDone", { name: agent.name, version: agent.cliUpdate?.currentVersion || "latest" }) });
+        } else if (nextPhase === "failed") {
+          setBanner({ error: true, text: t("cli.updateFailed", { message: agent.cliUpdate?.error || "" }) });
+        }
+      }
+      prev.set(agent.id, nextPhase);
+    }
+  }, [agents, t]);
+  useEffect(() => {
+    if (!activeUpdaterIds) return void 0;
+    let cancelled = false;
+    let timerId = null;
+    const scheduleNext = () => {
+      if (cancelled || !mountedRef.current) return;
+      timerId = setTimeout(async () => {
+        if (cancelled || !mountedRef.current) return;
+        const reqSeq = catalogSeqRef.current;
+        try {
+          const res = await rpc("agent/update-status", {});
+          if (!cancelled && mountedRef.current && res?.catalog && catalogSeqRef.current === reqSeq) {
+            applyCatalog(res.catalog, reqSeq);
+          }
+        } catch {
+        } finally {
+          scheduleNext();
+        }
+      }, 800);
+    };
+    scheduleNext();
+    return () => {
+      cancelled = true;
+      if (timerId !== null) clearTimeout(timerId);
+    };
+  }, [activeUpdaterIds, rpc, applyCatalog]);
   useEffect(() => {
     if (!flowActive) return void 0;
     let cancelled = false;
@@ -3781,6 +4260,7 @@ function AgentsSettingsSection({ rpc, t }) {
   const railItemRefs = useRef([]);
   const mountedRef = useRef(true);
   const catalogSeqRef = useRef(0);
+  const prevUpdatePhasesRef = useRef(/* @__PURE__ */ new Map());
   const timersRef = useRef(/* @__PURE__ */ new Set());
   const cleanupsRef = useRef(/* @__PURE__ */ new Set());
   const copiedTimerRef = useRef(null);
@@ -3873,14 +4353,15 @@ function AgentsSettingsSection({ rpc, t }) {
     setSavedFlash(null);
   }, [syncDraftFromAgent2]);
   useSettingsEffects({
-    refs: { mountedRef, catalogSeqRef },
-    state: { addModal, registryAgents, selectedAgent, flowActive: flowMeta.flowActive, banner },
+    refs: { mountedRef, catalogSeqRef, prevUpdatePhasesRef },
+    state: { addModal, registryAgents, selectedAgent, flowActive: flowMeta.flowActive, banner, agents },
     actions: {
       setRegistryAgents,
       syncAndClearView,
       setBanner
     },
-    host: { rpc, loadCatalog, applyCatalog }
+    host: { rpc, loadCatalog, applyCatalog },
+    t
   });
   const actionCtx = {
     selectedAgent,
@@ -3985,17 +4466,18 @@ function AgentsSettingsSection({ rpc, t }) {
       if (mountedRef.current) setBusyAction("");
     }
   };
-  const deleteOrResetAgent = async () => {
+  const deleteOrResetAgent = async (mode) => {
     if (!selectedAgent) return;
+    const resolvedMode = mode === "reset" ? "reset" : mode === "delete" ? "delete" : selectedAgent.builtin ? "reset" : "delete";
     setBusyAction("delete");
     try {
-      const next = await rpc("agent/delete", { id: selectedAgent.id });
+      const next = await rpc("agent/delete", { id: selectedAgent.id, mode: resolvedMode });
       if (!mountedRef.current) return;
       applyCatalog(next);
       const updatedAgent = (next?.agents || []).find((a) => a.id === selectedAgent.id);
       if (updatedAgent) {
         syncAndClearView(updatedAgent);
-      } else if (!selectedAgent.builtin && next?.agents?.[0]) {
+      } else if (next?.agents?.[0]) {
         setSelectedId(next.agents[0].id);
       }
     } catch (err) {
@@ -4088,8 +4570,26 @@ function AgentsSettingsSection({ rpc, t }) {
             mountedRef,
             t
           }),
+          onCheckUpdate: (agent) => checkCliUpdate({
+            agent,
+            rpc,
+            setBusyAction,
+            setBanner,
+            applyCatalog,
+            mountedRef,
+            t
+          }),
+          onUpdateCli: (agent) => startCliUpdate({
+            agent,
+            rpc,
+            setBusyAction,
+            setBanner,
+            applyCatalog,
+            mountedRef,
+            t
+          }),
           onAddAccount: () => setAddModal({ baseAgentId: selectedAgent.baseAgentId, name: `${selectedAgent.name} #2`, command: selectedAgent.command, showMore: false, registryQuery: "", error: null }),
-          onOpenConfirmDelete: () => setConfirmDelete(true)
+          onOpenConfirmDelete: (mode) => setConfirmDelete(mode || true)
         }),
         renderAccountAuthCard({
           selectedAgent,
@@ -4163,6 +4663,25 @@ function AgentsSettingsSection({ rpc, t }) {
           t,
           onSaveRuntimeAndEnv: () => saveRuntimeAndEnv({ ...actionCtx, runtimeDraft, envBaselineRef, setRuntimeDraft })
         })
+      ) : agents.length === 0 && !loading ? h(
+        "div",
+        { className: "dsh-acp-card dsh-acp-empty-state" },
+        h("h4", { className: "dsh-acp-card-title" }, t("empty.noAgents")),
+        h("p", { className: "dsh-acp-card-desc" }, t("empty.noAgentsHint")),
+        h(
+          "div",
+          { className: "dsh-acp-card-actions" },
+          h(
+            Button,
+            {
+              variant: "primary",
+              size: "sm",
+              icon: h(IconPlusOutline162, { size: 14 }),
+              onClick: () => setAddModal({ baseAgentId: "claude-code", name: "", command: "", showMore: false, registryQuery: "", error: null })
+            },
+            t("page.addInstance")
+          )
+        )
       ) : null
     ),
     renderDeleteResetModal({ confirmDelete, selectedAgent, busyAction, onClose: () => setConfirmDelete(false), onConfirm: deleteOrResetAgent, t }),
@@ -4210,6 +4729,11 @@ function mapConfiguredAcpAgent(agent, liveGroup, externalBadge) {
     id: providerId,
     tabId: providerId,
     acpAgentId: agent.id,
+    baseAgentId: agent.baseAgentId || agent.id,
+    registryAgentId: agent.registryAgentId || void 0,
+    icon: agent.icon || null,
+    authenticated: Boolean(agent.account?.authenticated || agent.acpAuthedAt),
+    binaryFound: agent.binaryFound !== false,
     name: agent.name || liveGroup?.name || providerId,
     vendor: agent.badge || externalBadge,
     isExternal: true,
@@ -4217,25 +4741,60 @@ function mapConfiguredAcpAgent(agent, liveGroup, externalBadge) {
     models: mappedModels
   };
 }
-function buildPickerCatalog({ groups, acpCatalog, accountProviderName, t }) {
+function assignProviderInstanceIndices(categories) {
+  const totals = /* @__PURE__ */ new Map();
+  for (const cat of categories) {
+    const key = resolveProviderIconKey({
+      providerId: cat.id,
+      id: cat.acpAgentId || cat.id,
+      baseAgentId: cat.baseAgentId,
+      registryAgentId: cat.registryAgentId
+    });
+    totals.set(key, (totals.get(key) || 0) + 1);
+  }
+  const seen = /* @__PURE__ */ new Map();
+  for (const cat of categories) {
+    const key = resolveProviderIconKey({
+      providerId: cat.id,
+      id: cat.acpAgentId || cat.id,
+      baseAgentId: cat.baseAgentId,
+      registryAgentId: cat.registryAgentId
+    });
+    const nextIdx = (seen.get(key) || 0) + 1;
+    seen.set(key, nextIdx);
+    cat.instanceIndex = (totals.get(key) || 0) > 1 ? nextIdx : null;
+  }
+}
+function buildPickerCatalog({ groups, acpCatalog, accountProviderName, builtinFavorites, t }) {
   const stateGroupMap = /* @__PURE__ */ new Map();
   const builtinCategories = [];
   const defaultBadge = t("agent.defaultBadge");
   const externalBadge = t("agent.externalBadge");
+  const favSet = builtinFavorites instanceof Set ? builtinFavorites : new Set(Array.isArray(builtinFavorites) ? builtinFavorites : []);
   for (const group of groups || []) {
     if (typeof group.id === "string" && group.id.startsWith(ACP_PREFIX)) {
       stateGroupMap.set(group.id, group);
       continue;
     }
+    const models = (group.models || []).map((m) => ({
+      ...m,
+      reasoning: m.reasoning,
+      favorite: Boolean(m.favorite) || favSet.has(`${group.id}::${m.id}`) || favSet.has(m.id)
+    }));
+    models.sort((a, b) => a.favorite === b.favorite ? 0 : a.favorite ? -1 : 1);
     builtinCategories.push({
       id: group.id,
       tabId: "builtin",
       acpAgentId: null,
+      baseAgentId: "builtin",
+      icon: null,
+      authenticated: true,
+      binaryFound: true,
       name: group.id === "deepseek-account" ? accountProviderName : group.name,
       vendor: defaultBadge,
       isExternal: false,
       enabled: true,
-      models: (group.models || []).map((m) => ({ ...m, reasoning: m.reasoning }))
+      models
     });
   }
   const acpCategories = [];
@@ -4248,10 +4807,15 @@ function buildPickerCatalog({ groups, acpCatalog, accountProviderName, t }) {
   }
   for (const [providerId, liveGroup] of stateGroupMap.entries()) {
     if (seenProviders.has(providerId)) continue;
+    const acpAgentId = providerId.slice(ACP_PREFIX.length);
     acpCategories.push({
       id: providerId,
       tabId: providerId,
-      acpAgentId: providerId.slice(ACP_PREFIX.length),
+      acpAgentId,
+      baseAgentId: acpAgentId,
+      icon: null,
+      authenticated: true,
+      binaryFound: true,
       name: liveGroup.name || providerId,
       vendor: externalBadge,
       isExternal: true,
@@ -4259,11 +4823,27 @@ function buildPickerCatalog({ groups, acpCatalog, accountProviderName, t }) {
       models: (liveGroup.models || []).map((m) => ({ ...m, reasoning: acpModelReasoning(m) }))
     });
   }
+  assignProviderInstanceIndices(acpCategories);
   const categories = [...builtinCategories, ...acpCategories];
   const filterTabs = [
-    ...builtinCategories.length > 0 ? [{ id: "builtin", label: t("agent.defaultName"), isExternal: false, enabled: true }] : [],
+    ...builtinCategories.length > 0 ? [{
+      id: "builtin",
+      label: t("agent.defaultName"),
+      baseAgentId: "builtin",
+      isExternal: false,
+      enabled: true,
+      authenticated: true,
+      binaryFound: true
+    }] : [],
     ...acpCategories.map((cat) => ({
       id: cat.id,
+      acpAgentId: cat.acpAgentId,
+      baseAgentId: cat.baseAgentId,
+      registryAgentId: cat.registryAgentId,
+      icon: cat.icon,
+      instanceIndex: cat.instanceIndex,
+      authenticated: cat.authenticated,
+      binaryFound: cat.binaryFound,
       label: cat.name,
       vendor: cat.vendor,
       isExternal: true,
@@ -4287,9 +4867,12 @@ function resolveCurrentCategory(categories, currentProviderId, t) {
   const found = categories.find((c) => c.id === currentProviderId);
   if (found) return found;
   if (currentProviderId.startsWith(ACP_PREFIX)) {
+    const id = currentProviderId.slice(ACP_PREFIX.length);
     return {
       id: currentProviderId,
-      name: currentProviderId.slice(ACP_PREFIX.length),
+      acpAgentId: id,
+      baseAgentId: id,
+      name: id,
       vendor: "ACP",
       isExternal: true,
       enabled: true
@@ -4297,6 +4880,7 @@ function resolveCurrentCategory(categories, currentProviderId, t) {
   }
   return {
     id: currentProviderId,
+    baseAgentId: "builtin",
     name: t("agent.defaultName"),
     vendor: t("agent.defaultBadge"),
     isExternal: false,
@@ -4306,12 +4890,17 @@ function resolveCurrentCategory(categories, currentProviderId, t) {
 function filterPickerCategories(categories, effectiveActiveTab, query, rankByName3) {
   const trimmed = query.trim();
   const needle = trimmed.toLowerCase();
-  return categories.filter((cat) => effectiveActiveTab === "builtin" ? !cat.isExternal : cat.id === effectiveActiveTab).map((cat) => {
-    if (!trimmed) return cat;
-    const catMatch = cat.name.toLowerCase().includes(needle) || cat.vendor && cat.vendor.toLowerCase().includes(needle);
-    const matchedModels = catMatch ? cat.models || [] : rankByName3(cat.models || [], trimmed);
-    return { ...cat, models: matchedModels };
-  }).filter((cat) => (cat.models || []).length > 0);
+  if (trimmed) {
+    return categories.map((cat) => {
+      const catMatch = cat.name.toLowerCase().includes(needle) || cat.vendor && cat.vendor.toLowerCase().includes(needle);
+      const matchedModels = catMatch ? cat.models || [] : rankByName3(cat.models || [], trimmed);
+      return { ...cat, models: matchedModels };
+    }).filter((cat) => (cat.models || []).length > 0);
+  }
+  if (effectiveActiveTab === "favorites") {
+    return categories.map((cat) => ({ ...cat, models: (cat.models || []).filter((m) => m.favorite) })).filter((cat) => (cat.models || []).length > 0);
+  }
+  return categories.filter((cat) => effectiveActiveTab === "builtin" ? !cat.isExternal : cat.id === effectiveActiveTab).filter((cat) => (cat.models || []).length > 0);
 }
 function resolveOverlayTopMargin(min = 12) {
   if (typeof document === "undefined" || !document.documentElement || typeof getComputedStyle !== "function") {
@@ -4392,34 +4981,73 @@ function isSearchCursorAtStart(searchEl) {
   if (!searchEl.value) return true;
   return searchEl.selectionStart === 0 && searchEl.selectionEnd === 0;
 }
+function isSearchCursorAtEnd(searchEl) {
+  if (!searchEl) return true;
+  if (!searchEl.value) return true;
+  return searchEl.selectionStart === searchEl.value.length && searchEl.selectionEnd === searchEl.value.length;
+}
 function handleFocusedTabKey(event, tabBtn, menuEl, searchEl) {
-  if (event.key === "ArrowDown") {
+  if (event.key === "ArrowRight") {
     event.preventDefault();
     searchEl?.focus();
     return;
   }
-  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
   event.preventDefault();
   const btns = Array.from(menuEl?.querySelectorAll(".dsh-acp-ms-tab") || []);
   const idx = btns.indexOf(tabBtn);
   if (idx < 0 || btns.length === 0) return;
-  const dir = event.key === "ArrowRight" ? 1 : -1;
+  const dir = event.key === "ArrowDown" ? 1 : -1;
   const next = btns[(idx + dir + btns.length) % btns.length];
   next?.focus();
   next?.click();
 }
-function handleTabHorizontalKey(event, tabBtn, menuEl, searchEl) {
+function handleFocusedEffortKey(event, effortBtn, menuEl, searchEl) {
+  if (event.key === "ArrowLeft") {
+    event.preventDefault();
+    searchEl?.focus();
+    return;
+  }
+  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+  event.preventDefault();
+  const btns = Array.from(menuEl?.querySelectorAll(".dsh-acp-ms-effort-btn") || []);
+  const idx = btns.indexOf(effortBtn);
+  if (idx < 0 || btns.length === 0) return;
+  const dir = event.key === "ArrowDown" ? 1 : -1;
+  const next = btns[(idx + dir + btns.length) % btns.length];
+  next?.focus();
+}
+function focusEffortPaneButton(menuEl) {
+  const btns = Array.from(menuEl?.querySelectorAll(".dsh-acp-ms-effort-btn") || []);
+  if (btns.length === 0) return false;
+  const active = menuEl?.querySelector('.dsh-acp-ms-effort-btn[data-active="true"]') || btns[0];
+  active?.focus();
+  return true;
+}
+function handleTabHorizontalKey(event, tabBtn, effortBtn, menuEl, searchEl) {
   if (tabBtn) {
     handleFocusedTabKey(event, tabBtn, menuEl, searchEl);
     return;
   }
-  if (event.key !== "ArrowLeft") return;
+  if (effortBtn) {
+    handleFocusedEffortKey(event, effortBtn, menuEl, searchEl);
+    return;
+  }
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  if (event.target === searchEl && !isSearchCursorAtStart(searchEl)) return;
-  const btns = Array.from(menuEl?.querySelectorAll(".dsh-acp-ms-tab") || []);
-  if (btns.length > 0) {
-    event.preventDefault();
-    focusActiveTabButton(menuEl);
+  if (event.key === "ArrowLeft") {
+    if (event.target === searchEl && !isSearchCursorAtStart(searchEl)) return;
+    const btns = Array.from(menuEl?.querySelectorAll(".dsh-acp-ms-tab") || []);
+    if (btns.length > 0) {
+      event.preventDefault();
+      focusActiveTabButton(menuEl);
+    }
+    return;
+  }
+  if (event.key === "ArrowRight") {
+    if (event.target === searchEl && !isSearchCursorAtEnd(searchEl)) return;
+    if (focusEffortPaneButton(menuEl)) {
+      event.preventDefault();
+    }
   }
 }
 function cycleProviderTab(event, { filterTabs, effectiveActiveTab, setActiveTab, setHighlightedIndex }) {
@@ -4461,10 +5089,10 @@ function handleDigitShortcut(event, { busy, visibleModels, chooseModel }) {
   return true;
 }
 function handleShortcutOrRouteKey(event, deps) {
-  const { tabBtn, busy, visibleModels, activeModelIndex, chooseModel, searchEl } = deps;
+  const { tabBtn, effortBtn, busy, visibleModels, activeModelIndex, chooseModel, searchEl } = deps;
   if (handleDigitShortcut(event, deps)) return;
   if (event.key === "Enter") {
-    if (tabBtn) return;
+    if (tabBtn || effortBtn) return;
     const highlighted = visibleModels[activeModelIndex];
     if (!busy && highlighted) {
       event.preventDefault();
@@ -4517,8 +5145,9 @@ function handlePickerKeyDown(event, deps) {
     return;
   }
   const tabBtn = isElement(event.target) ? event.target.closest(".dsh-acp-ms-tab") : null;
-  if (event.key === "ArrowLeft" || event.key === "ArrowRight" || tabBtn && event.key === "ArrowDown") {
-    handleTabHorizontalKey(event, tabBtn, menuEl, searchEl);
+  const effortBtn = isElement(event.target) ? event.target.closest(".dsh-acp-ms-effort-btn") : null;
+  if (event.key === "ArrowLeft" || event.key === "ArrowRight" || (tabBtn || effortBtn) && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+    handleTabHorizontalKey(event, tabBtn, effortBtn, menuEl, searchEl);
     return;
   }
   if (isProviderTabCycleKey(event)) {
@@ -4526,7 +5155,7 @@ function handlePickerKeyDown(event, deps) {
     return;
   }
   if (handleListMoveKey(event, deps)) return;
-  handleShortcutOrRouteKey(event, { ...deps, tabBtn });
+  handleShortcutOrRouteKey(event, { ...deps, tabBtn, effortBtn });
 }
 
 // client-src/option-control.js
@@ -4574,50 +5203,6 @@ function buildModelSelection(catId, model, selected, current) {
   const reasoningEffort = selected ? current?.reasoningEffort ?? defaultEffort : defaultEffort;
   return { provider: catId, model: model.id, reasoningEffort };
 }
-function renderInlineEffortPills({
-  cat,
-  model,
-  selected,
-  current,
-  rowEfforts,
-  busy,
-  parsedTitle,
-  chooseModelWithEffort,
-  t
-}) {
-  if (rowEfforts.length === 0) return null;
-  const activeEffort = selected ? current?.reasoningEffort ?? model.reasoning?.defaultEffort : model.reasoning?.defaultEffort;
-  return h(
-    "div",
-    {
-      className: "dsh-acp-ms-inline-efforts",
-      role: "group",
-      "aria-label": t("menu.effort")
-    },
-    rowEfforts.map((choice) => {
-      const isActive = activeEffort === choice.effort;
-      const shortLabel = shortEffortLabel(choice, t("effort.shortDefault"), rowEfforts.length);
-      return h(
-        "button",
-        {
-          key: choice.key,
-          type: "button",
-          tabIndex: -1,
-          disabled: busy,
-          "data-active": isActive ? "true" : void 0,
-          className: "dsh-acp-ms-ef-pill",
-          title: `${parsedTitle} \xB7 ${choice.label}`,
-          "aria-label": `${parsedTitle} ${choice.label}`,
-          onClick: (event) => {
-            event.stopPropagation();
-            void chooseModelWithEffort(cat, model, choice.effort);
-          }
-        },
-        shortLabel
-      );
-    })
-  );
-}
 function resolveRowCheckNode(selectingThis, selected) {
   if (selectingThis) return h(StateDot, { state: "ongoing", size: 14 });
   if (selected) return h(IconCheckOutlineRegular);
@@ -4661,7 +5246,7 @@ function renderPickerModelRow({
   itemRefs,
   setHighlightedIndex,
   chooseModel,
-  chooseModelWithEffort,
+  onToggleFavorite,
   computeEffortChoices: computeEffortChoices2,
   shortcutPrefix,
   t
@@ -4674,6 +5259,7 @@ function renderPickerModelRow({
   const checkNode = resolveRowCheckNode(selectingThis, selected);
   const currentEffortLabel = resolveCurrentEffortLabel(selected, rowEfforts, current, model);
   const routeBadge = renderRowRouteBadge(parsed, model);
+  const isFav = Boolean(model.favorite);
   return h(
     "div",
     {
@@ -4704,29 +5290,46 @@ function renderPickerModelRow({
       h(
         "span",
         { className: "dsh-acp-ms-option-copy" },
-        model.favorite ? h("span", { className: "dsh-acp-ms-fav-star", "aria-hidden": true }, "\u2605") : null,
+        h(ProviderLogo, {
+          providerId: cat.id,
+          id: cat.acpAgentId,
+          baseAgentId: cat.baseAgentId,
+          registryAgentId: cat.registryAgentId,
+          iconUrl: cat.icon,
+          label: cat.name,
+          instanceIndex: cat.instanceIndex,
+          size: 14
+        }),
         h("span", { className: "dsh-acp-ms-option-name" }, parsed.title),
         routeBadge
       ),
       renderRowIdleMeta(currentEffortLabel, idx, shortcutPrefix, checkNode)
     ),
-    renderInlineEffortPills({
-      cat,
-      model,
-      selected,
-      current,
-      rowEfforts,
-      busy,
-      parsedTitle: parsed.title,
-      chooseModelWithEffort,
-      t
-    })
+    h(
+      "button",
+      {
+        type: "button",
+        tabIndex: -1,
+        disabled: busy,
+        className: "dsh-acp-ms-fav-btn",
+        "data-fav": isFav ? "true" : void 0,
+        "aria-label": isFav ? t("picker.unstarModel") : t("picker.starModel"),
+        "aria-pressed": isFav,
+        title: isFav ? t("picker.unstarModel") : t("picker.starModel"),
+        onClick: (event) => {
+          event.stopPropagation();
+          onToggleFavorite?.(cat, model);
+        }
+      },
+      h(StarIcon, { filled: isFav, size: 13 })
+    )
   );
 }
 function renderPickerCategoryGroup({
   cat,
   startIdx,
   groupIndex,
+  hasSidePanel,
   id,
   state,
   activeModelIndex,
@@ -4734,7 +5337,7 @@ function renderPickerCategoryGroup({
   itemRefs,
   setHighlightedIndex,
   chooseModel,
-  chooseModelWithEffort,
+  onToggleFavorite,
   computeEffortChoices: computeEffortChoices2,
   shortcutPrefix,
   t
@@ -4752,6 +5355,16 @@ function renderPickerCategoryGroup({
       h(
         "div",
         { className: "dsh-acp-ms-cat-left" },
+        h(ProviderLogo, {
+          providerId: cat.id,
+          id: cat.acpAgentId,
+          baseAgentId: cat.baseAgentId,
+          registryAgentId: cat.registryAgentId,
+          iconUrl: cat.icon,
+          label: cat.name,
+          instanceIndex: cat.instanceIndex,
+          size: 13
+        }),
         h(
           "span",
           { className: "dsh-acp-ms-cat-kind", "data-acp": cat.isExternal ? "true" : void 0 },
@@ -4763,7 +5376,7 @@ function renderPickerCategoryGroup({
       h(
         "div",
         { className: "dsh-acp-ms-cat-right" },
-        groupIndex === 0 ? h("span", { className: "dsh-acp-ms-inline-hint" }, t("menu.inlineHint")) : null,
+        groupIndex === 0 && hasSidePanel ? h("span", { className: "dsh-acp-ms-inline-hint" }, t("menu.inlineHint")) : null,
         h("span", { className: "dsh-acp-ms-cat-count" }, String((cat.models || []).length))
       )
     ),
@@ -4780,7 +5393,7 @@ function renderPickerCategoryGroup({
         itemRefs,
         setHighlightedIndex,
         chooseModel,
-        chooseModelWithEffort,
+        onToggleFavorite,
         computeEffortChoices: computeEffortChoices2,
         shortcutPrefix,
         t
@@ -4817,6 +5430,147 @@ function renderModelOptionsStrip({
         labelClassName: "dsh-acp-ms-option-label"
       })
     )
+  );
+}
+function renderProviderSidebar({ filterTabs, effectiveActiveTab, setActiveTab, setHighlightedIndex, searchRef, t }) {
+  const switchTab = (tabId) => {
+    setActiveTab(tabId);
+    setHighlightedIndex(0);
+    searchRef.current?.focus();
+  };
+  return h(
+    "div",
+    {
+      key: "sidebar",
+      "data-model-picker-sidebar": "true",
+      className: "dsh-acp-ms-sidebar",
+      role: "tablist",
+      "aria-orientation": "vertical",
+      "aria-label": t("menu.agent")
+    },
+    h(
+      "button",
+      {
+        key: "favorites",
+        type: "button",
+        role: "tab",
+        tabIndex: effectiveActiveTab === "favorites" ? 0 : -1,
+        "aria-selected": effectiveActiveTab === "favorites",
+        "aria-label": t("picker.favorites"),
+        title: t("picker.favorites"),
+        "data-tab-id": "favorites",
+        "data-active": effectiveActiveTab === "favorites" ? "true" : void 0,
+        className: "dsh-acp-ms-tab dsh-acp-ms-sidebar-btn dsh-acp-ms-sidebar-fav",
+        onClick: () => switchTab("favorites")
+      },
+      h(StarIcon, { filled: effectiveActiveTab === "favorites", size: 15 })
+    ),
+    filterTabs.length > 0 ? h("div", { className: "dsh-acp-ms-sidebar-sep", "aria-hidden": true }) : null,
+    filterTabs.map(
+      (tab) => h(
+        "button",
+        {
+          key: tab.id,
+          type: "button",
+          role: "tab",
+          tabIndex: effectiveActiveTab === tab.id ? 0 : -1,
+          "aria-selected": effectiveActiveTab === tab.id,
+          "aria-label": tab.label,
+          title: tab.label,
+          "data-tab-id": tab.id,
+          "data-active": effectiveActiveTab === tab.id ? "true" : void 0,
+          className: "dsh-acp-ms-tab dsh-acp-ms-sidebar-btn",
+          onClick: () => switchTab(tab.id)
+        },
+        h(ProviderLogo, {
+          providerId: tab.id,
+          id: tab.acpAgentId,
+          baseAgentId: tab.baseAgentId,
+          registryAgentId: tab.registryAgentId,
+          iconUrl: tab.icon,
+          label: tab.label,
+          instanceIndex: tab.instanceIndex,
+          size: 18
+        }),
+        tab.isExternal ? h("span", {
+          className: "dsh-acp-ms-sidebar-dot",
+          "data-enabled": tab.binaryFound !== false ? "true" : void 0
+        }) : null
+      )
+    )
+  );
+}
+function renderRightEffortAndOptionsPane({
+  previewCategory,
+  previewModel,
+  previewEfforts,
+  editableOptions,
+  optionSelections,
+  optionsReady,
+  previewIsCurrent,
+  sessionId,
+  state,
+  busy,
+  savingOption,
+  chooseOption,
+  chooseModelWithEffort,
+  t
+}) {
+  if (previewEfforts.length === 0 && editableOptions.length === 0) return null;
+  const parsed = previewModel ? parseModelDisplay(previewModel.name, previewModel.id) : { title: "" };
+  const isCurrentModel = previewCategory && previewModel && state?.current?.provider === previewCategory.id && state?.current?.model === previewModel.id;
+  const activeEffort = isCurrentModel ? state?.current?.reasoningEffort ?? previewModel.reasoning?.defaultEffort : previewModel?.reasoning?.defaultEffort;
+  return h(
+    "div",
+    {
+      key: "effort-pane",
+      "data-model-picker-effort": "true",
+      className: "dsh-acp-ms-effort-pane scrollable"
+    },
+    previewEfforts.length > 0 ? [
+      h("div", { key: "head", className: "dsh-acp-ms-side-head" }, t("menu.effort")),
+      h(
+        "div",
+        { key: "efforts", className: "dsh-acp-ms-effort-list", role: "group", "aria-label": t("menu.effort") },
+        previewEfforts.map((choice) => {
+          const isActive = activeEffort === choice.effort;
+          return h(
+            "button",
+            {
+              key: choice.key,
+              type: "button",
+              role: "menuitemradio",
+              "aria-checked": isActive,
+              disabled: busy,
+              "data-active": isActive ? "true" : void 0,
+              className: "dsh-acp-ms-effort-btn",
+              title: `${parsed.title} \xB7 ${choice.label}`,
+              "aria-label": `${parsed.title} ${choice.label}`,
+              onClick: (event) => {
+                event.stopPropagation();
+                void chooseModelWithEffort(previewCategory, previewModel, choice.effort);
+              }
+            },
+            h("span", { className: "dsh-acp-ms-effort-btn-label" }, choice.label),
+            isActive ? h("span", { className: "dsh-acp-ms-check", "aria-hidden": true }, h(IconCheckOutlineRegular, { size: 13 })) : null
+          );
+        })
+      )
+    ] : null,
+    editableOptions.length > 0 ? [
+      previewEfforts.length > 0 ? h("div", { key: "sep", className: "dsh-acp-ms-side-sep" }) : null,
+      renderModelOptionsStrip({
+        editableOptions,
+        optionSelections,
+        optionsReady,
+        previewIsCurrent,
+        sessionId,
+        busy,
+        savingOption,
+        chooseOption,
+        t
+      })
+    ] : null
   );
 }
 function renderPickerDetailPane({ detailPane, locked, busy, close, triggerRef, reportHostOptionFailure, renderHostPane, exitDetail, t }) {
@@ -4871,6 +5625,10 @@ function renderPickerPopoverMenu(props) {
     groupsRef,
     filteredCategories,
     allChoices,
+    previewCategory,
+    previewModel,
+    editableOptions,
+    computeEffortChoices: computeEffortChoices2,
     locked,
     close,
     triggerRef,
@@ -4888,12 +5646,16 @@ function renderPickerPopoverMenu(props) {
     nextIdx += (cat.models || []).length;
     return { cat, startIdx };
   });
+  const previewEfforts = previewModel ? computeEffortChoices2(previewModel.reasoning, t) : [];
+  const hasSidePanel = previewEfforts.length > 0 || (editableOptions?.length || 0) > 0;
+  const emptyKey = effectiveActiveTab === "favorites" && !query.trim() ? "picker.favoritesEmpty" : allChoices.length === 0 ? "empty.models" : "search.empty";
   return h(
     MenuSurface,
     {
       ref: menuRef,
       id: `${id}-menu`,
       className: "dsh-acp-ms-menu",
+      "data-has-side-panel": hasSidePanel ? "true" : void 0,
       style: menuPos ?? MEASURE_STYLE,
       role: "dialog",
       "aria-label": t("menu.aria"),
@@ -4903,91 +5665,81 @@ function renderPickerPopoverMenu(props) {
       "aria-hidden": open ? void 0 : true
     },
     detailPane ? renderPickerDetailPane(props) : [
-      filterTabs.length > 1 ? h(
+      h(
         "div",
-        { key: "tabs", className: "dsh-acp-ms-tabs", role: "tablist", "aria-label": t("menu.agent") },
-        filterTabs.map(
-          (tab) => h(
-            "button",
-            {
-              key: tab.id,
-              type: "button",
-              role: "tab",
-              "aria-selected": effectiveActiveTab === tab.id,
-              "aria-label": tab.label,
-              title: tab.label,
-              "data-active": effectiveActiveTab === tab.id ? "true" : void 0,
-              className: "dsh-acp-ms-tab",
-              onClick: () => {
-                setActiveTab(tab.id);
+        { key: "body", className: "dsh-acp-ms-body" },
+        renderProviderSidebar({
+          filterTabs,
+          effectiveActiveTab,
+          setActiveTab,
+          setHighlightedIndex,
+          searchRef,
+          t
+        }),
+        h(
+          "div",
+          { key: "center", className: "dsh-acp-ms-center" },
+          h(
+            "div",
+            { key: "search", className: "dsh-acp-ms-search-row" },
+            h(Input, {
+              ref: searchRef,
+              className: `dsh-acp-ms-search${query !== "" ? " dsh-acp-ms-search-with-query" : ""}`,
+              type: "text",
+              role: "searchbox",
+              "aria-label": t("search.placeholder"),
+              "aria-controls": `${id}-models`,
+              "aria-activedescendant": activeModelIndex < 0 ? void 0 : `${id}-model-${activeModelIndex}`,
+              placeholder: t("search.placeholder"),
+              value: query,
+              readOnly: busy,
+              onChange: (e) => {
+                setQuery(e.target.value);
                 setHighlightedIndex(0);
               }
+            }),
+            query !== "" ? h(
+              "button",
+              {
+                type: "button",
+                className: "dsh-acp-ms-search-clear",
+                "aria-label": t("search.clear"),
+                disabled: busy,
+                onClick: () => {
+                  setQuery("");
+                  setHighlightedIndex(0);
+                  searchRef.current?.focus();
+                }
+              },
+              h(IconCloseFillRegular)
+            ) : null
+          ),
+          h(
+            "div",
+            {
+              key: "groups",
+              ref: groupsRef,
+              id: `${id}-models`,
+              className: "dsh-acp-ms-groups scrollable",
+              role: "menu",
+              "aria-label": t("menu.model"),
+              hidden: filteredCategories.length === 0
             },
-            tab.isExternal ? h("span", { className: "dsh-acp-ms-tab-dot", "data-enabled": "true" }) : null,
-            h(
-              "span",
-              { className: "dsh-acp-ms-tab-label" },
-              tab.id === "builtin" ? t("agent.builtinShort") : tab.label
+            groupsWithOffsets.map(
+              ({ cat, startIdx }, groupIndex) => renderPickerCategoryGroup({ ...props, cat, startIdx, groupIndex, hasSidePanel, shortcutPrefix })
             )
-          )
-        )
-      ) : null,
-      h(
-        "div",
-        { key: "search", className: "dsh-acp-ms-search-row" },
-        h(Input, {
-          ref: searchRef,
-          className: `dsh-acp-ms-search${query !== "" ? " dsh-acp-ms-search-with-query" : ""}`,
-          type: "text",
-          role: "searchbox",
-          "aria-label": t("search.placeholder"),
-          "aria-controls": `${id}-models`,
-          "aria-activedescendant": activeModelIndex < 0 ? void 0 : `${id}-model-${activeModelIndex}`,
-          placeholder: t("search.placeholder"),
-          value: query,
-          readOnly: busy,
-          onChange: (e) => {
-            setQuery(e.target.value);
-            setHighlightedIndex(0);
-          }
-        }),
-        query !== "" ? h(
-          "button",
-          {
-            type: "button",
-            className: "dsh-acp-ms-search-clear",
-            "aria-label": t("search.clear"),
-            disabled: busy,
-            onClick: () => {
-              setQuery("");
-              setHighlightedIndex(0);
-              searchRef.current?.focus();
-            }
-          },
-          h(IconCloseFillRegular)
-        ) : null
+          ),
+          filteredCategories.length === 0 ? h(
+            "div",
+            { key: "empty", className: "dsh-acp-ms-empty", role: "status" },
+            t(emptyKey)
+          ) : null
+        ),
+        renderRightEffortAndOptionsPane({
+          ...props,
+          previewEfforts
+        })
       ),
-      h(
-        "div",
-        {
-          key: "groups",
-          ref: groupsRef,
-          id: `${id}-models`,
-          className: "dsh-acp-ms-groups scrollable",
-          role: "menu",
-          "aria-label": t("menu.model"),
-          hidden: filteredCategories.length === 0
-        },
-        groupsWithOffsets.map(
-          ({ cat, startIdx }, groupIndex) => renderPickerCategoryGroup({ ...props, cat, startIdx, groupIndex, shortcutPrefix })
-        )
-      ),
-      filteredCategories.length === 0 ? h(
-        "div",
-        { key: "empty", className: "dsh-acp-ms-empty", role: "status" },
-        t(allChoices.length === 0 ? "empty.models" : "search.empty")
-      ) : null,
-      renderModelOptionsStrip(props),
       h(
         "div",
         { key: "footer", className: "dsh-acp-ms-footer" },
@@ -5016,6 +5768,26 @@ function renderPickerPopoverMenu(props) {
 }
 
 // client-src/picker.js
+var BUILTIN_FAVORITES_STORAGE_KEY = "dsh-acp-builtin-favorites";
+function loadBuiltinFavorites() {
+  try {
+    if (typeof localStorage === "undefined") return [];
+    const raw = localStorage.getItem(BUILTIN_FAVORITES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+function saveBuiltinFavorites(next) {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(BUILTIN_FAVORITES_STORAGE_KEY, JSON.stringify(next));
+    }
+  } catch {
+  }
+}
 function usePickerEffects({ refs, state, actions, host }) {
   const { rootRef, menuRef, triggerRef, groupsRef, itemRefs, prevSessionIdRef, toastSeq } = refs;
   const { open, mounted, preview, effectiveActiveTab, detailPane, query } = state;
@@ -5140,6 +5912,7 @@ function renderPickerTriggerButton({
   setSelectionFocus,
   locked,
   labels,
+  currentCategory,
   state,
   effortLabel,
   reasoning,
@@ -5163,6 +5936,16 @@ function renderPickerTriggerButton({
       disabled: locked,
       onClick: onToggle
     },
+    state?.current || currentCategory ? h(ProviderLogo, {
+      providerId: currentCategory?.id,
+      id: currentCategory?.acpAgentId,
+      baseAgentId: currentCategory?.baseAgentId,
+      registryAgentId: currentCategory?.registryAgentId,
+      iconUrl: currentCategory?.icon,
+      label: labels.agentDisplayName,
+      instanceIndex: currentCategory?.instanceIndex,
+      size: 15
+    }) : null,
     labels.isExternalAgent ? h("span", { className: "dsh-acp-ms-trigger-agent" }, labels.agentDisplayName) : null,
     !state?.current ? h(
       "span",
@@ -5432,6 +6215,7 @@ function AgentModelSelect(props) {
   const itemRefs = useRef([]);
   const [menuPos, setMenuPos] = useState(null);
   const [detailPane, setDetailPane] = useState(null);
+  const [builtinFavorites, setBuiltinFavorites] = useState(loadBuiltinFavorites);
   const id = useId();
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -5464,13 +6248,13 @@ function AgentModelSelect(props) {
   }, [open, state.error, state.failures, t]);
   const accountProviderName = t("provider.account");
   const { categories, filterTabs, allChoices } = useMemo(
-    () => buildPickerCatalog({ groups: state?.groups, acpCatalog, accountProviderName, t }),
-    [state?.groups, acpCatalog, accountProviderName, t]
+    () => buildPickerCatalog({ groups: state?.groups, acpCatalog, accountProviderName, builtinFavorites, t }),
+    [state?.groups, acpCatalog, accountProviderName, builtinFavorites, t]
   );
   const currentProviderId = state?.current?.provider || "";
   const currentCategory = resolveCurrentCategory(categories, currentProviderId, t);
   const currentChoice = useMemo(() => findCurrentChoice(state, allChoices), [allChoices, state?.current]);
-  const effectiveActiveTab = filterTabs.some((tab) => tab.id === activeTab) ? activeTab : filterTabs[0]?.id ?? "builtin";
+  const effectiveActiveTab = activeTab === "favorites" || filterTabs.some((tab) => tab.id === activeTab) ? activeTab : filterTabs[0]?.id ?? "builtin";
   const filteredCategories = useMemo(
     () => filterPickerCategories(categories, effectiveActiveTab, query, rankByName2),
     [categories, effectiveActiveTab, query]
@@ -5539,6 +6323,32 @@ function AgentModelSelect(props) {
     toastSeq.current += 1;
     setToast({ seq: toastSeq.current, text });
   };
+  const toggleFavorite = (cat, model) => {
+    if (!cat || !model) return;
+    if (!cat.isExternal || !cat.acpAgentId) {
+      const favKey = `${cat.id}::${model.id}`;
+      const list = Array.isArray(builtinFavorites) ? builtinFavorites : [];
+      const exists = list.includes(favKey) || list.includes(model.id);
+      const next = exists ? list.filter((item) => item !== favKey && item !== model.id) : [...list, favKey];
+      setBuiltinFavorites(next);
+      saveBuiltinFavorites(next);
+      return;
+    }
+    const target = (acpCatalog || []).find((a) => a.id === cat.acpAgentId);
+    if (!target) return;
+    const prevFavs = Array.isArray(target.favoriteModels) ? target.favoriteModels : [];
+    const nextFavs = prevFavs.includes(model.id) ? prevFavs.filter((item) => item !== model.id) : [...prevFavs, model.id];
+    setAcpCatalog(
+      (cur) => (cur || []).map((a) => a.id === target.id ? { ...a, favoriteModels: nextFavs } : a)
+    );
+    if (typeof rpc === "function") {
+      void rpc("agent/save", { agent: { id: target.id, favoriteModels: nextFavs } }).then((res) => {
+        if (mountedRef.current && Array.isArray(res?.agents)) setAcpCatalog(res.agents);
+      }).catch(() => {
+        if (mountedRef.current) setAcpCatalog((cur) => (cur || []).map((a) => a.id === target.id ? { ...a, favoriteModels: prevFavs } : a));
+      });
+    }
+  };
   const exitDetail = () => {
     setDetailPane(null);
     const focusSearch = () => searchRef.current?.focus();
@@ -5581,6 +6391,7 @@ function AgentModelSelect(props) {
       setSelectionFocus,
       locked,
       labels,
+      currentCategory,
       state,
       effortLabel,
       reasoning,
@@ -5619,10 +6430,12 @@ function AgentModelSelect(props) {
         setDetailPane,
         exitDetail,
         computeEffortChoices,
+        sessionId,
         ...preview,
         chooseModel: actions.chooseModel,
         chooseModelWithEffort: actions.chooseModelWithEffort,
         chooseOption: actions.chooseOption,
+        onToggleFavorite: toggleFavorite,
         savingOption,
         t,
         reportHostOptionFailure: pushToast,

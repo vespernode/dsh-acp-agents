@@ -1,8 +1,9 @@
 import { h, Button, Input, Modal, IconCheckOutlineRegular, IconChevronDownOutlineRegular } from './primitives.js';
-import { ADD_PROVIDER_CARDS, safeHttpsIconUrl } from './utils.js';
+import { ADD_PROVIDER_CARDS } from './utils.js';
+import { ProviderLogo } from './provider-icons.js';
 
 function renderProviderTypeCard({ card, selected, onSelect }) {
-  const iconUrl = safeHttpsIconUrl(card.icon);
+  const isRegistry = typeof card.id === 'string' && card.id.startsWith('registry:');
   return h(
     'button',
     {
@@ -16,18 +17,14 @@ function renderProviderTypeCard({ card, selected, onSelect }) {
     h(
       'span',
       { className: 'dsh-acp-provider-icon', 'aria-hidden': true },
-      h('span', { className: 'dsh-acp-provider-icon-letter' }, card.mono || String(card.label || '?').slice(0, 1).toUpperCase()),
-      iconUrl
-        ? h('img', {
-            src: iconUrl,
-            alt: '',
-            decoding: 'async',
-            referrerPolicy: 'no-referrer',
-            onError: (e) => {
-              e.currentTarget.style.display = 'none';
-            },
-          })
-        : null,
+      h(ProviderLogo, {
+        id: card.id,
+        baseAgentId: isRegistry ? undefined : card.id,
+        registryAgentId: isRegistry ? card.id.slice(9) : undefined,
+        iconUrl: card.icon,
+        label: card.mono || card.label,
+        size: 16,
+      }),
     ),
     h('span', { className: 'dsh-acp-provider-name' }, card.label),
     selected ? h(IconCheckOutlineRegular, { className: 'dsh-acp-provider-check', size: 14 }) : null,
@@ -36,12 +33,24 @@ function renderProviderTypeCard({ card, selected, onSelect }) {
 
 export function renderDeleteResetModal({ confirmDelete, selectedAgent, busyAction, onClose, onConfirm, t }) {
   if (!confirmDelete || !selectedAgent) return null;
+  const mode = confirmDelete === 'delete'
+    ? 'delete'
+    : confirmDelete === 'reset'
+      ? 'reset'
+      : selectedAgent.builtin
+        ? 'reset'
+        : 'delete';
+  const body = mode === 'reset'
+    ? t('modal.resetBody', { name: selectedAgent.name })
+    : selectedAgent.builtin
+      ? t('modal.deleteBuiltinBody', { name: selectedAgent.name })
+      : t('modal.deleteBody', { name: selectedAgent.name });
   return h(
     Modal,
     {
       open: true,
       onClose,
-      title: selectedAgent.builtin ? t('modal.resetTitle') : t('modal.deleteTitle'),
+      title: mode === 'reset' ? t('modal.resetTitle') : t('modal.deleteTitle'),
       closeLabel: t('modal.close'),
       footer: h(
         'div',
@@ -49,16 +58,12 @@ export function renderDeleteResetModal({ confirmDelete, selectedAgent, busyActio
         h(Button, { variant: 'outline', size: 'sm', onClick: onClose }, t('modal.cancel')),
         h(
           Button,
-          { variant: 'primary', size: 'sm', loading: busyAction === 'delete', onClick: () => void onConfirm() },
-          selectedAgent.builtin ? t('action.reset') : t('action.delete'),
+          { variant: 'primary', size: 'sm', loading: busyAction === 'delete', onClick: () => void onConfirm(mode) },
+          mode === 'reset' ? t('action.reset') : t('action.delete'),
         ),
       ),
     },
-    h(
-      'p',
-      { style: { margin: 0 } },
-      selectedAgent.builtin ? t('modal.resetBody', { name: selectedAgent.name }) : t('modal.deleteBody', { name: selectedAgent.name }),
-    ),
+    h('p', { style: { margin: 0 } }, body),
   );
 }
 

@@ -12,7 +12,7 @@
     "check:runtime": "npm --prefix tools/runtime-build run check",
     "check:t3code": "node tools/sync-t3code.mjs --check",
     "sync:t3code": "node tools/sync-t3code.mjs --sync",
-    "test": "node --test tests/plugin.test.mjs tests/tasks.test.mjs tests/auth.test.mjs tests/reliability.test.mjs tests/client-options.test.mjs tests/hardening.test.mjs tests/team.test.mjs tests/notices-compliance.test.mjs tests/client-build-sync.test.mjs tests/security-sandbox.test.mjs tests/desktop-confirm.test.mjs tests/http-mcp.test.mjs tests/runtime-lifecycle.test.mjs tests/client-unit.test.mjs",
+    "test": "node --test tests/plugin.test.mjs tests/tasks.test.mjs tests/auth.test.mjs tests/reliability.test.mjs tests/client-options.test.mjs tests/hardening.test.mjs tests/team.test.mjs tests/notices-compliance.test.mjs tests/client-build-sync.test.mjs tests/security-sandbox.test.mjs tests/desktop-confirm.test.mjs tests/http-mcp.test.mjs tests/runtime-lifecycle.test.mjs tests/client-unit.test.mjs tests/cli-updater.test.mjs tests/delete-builtin.test.mjs",
     "test:client": "node --test tests/client-compat.test.mjs",
     "test:host-compat": "node --test tests/host-compat.test.mjs",
     "test:host": "node tests/host-integration.mjs",

@@ -51,7 +51,7 @@ const InstalledRelease = Schema.Struct({
   releaseId: ReleaseId,
   version: Schema.String,
   executable: Schema.Struct({ name: Schema.String, bytes: Schema.Number }),
-  harness: Schema.Struct({ name: Schema.String, bytes: Schema.Number }),
+  harness: Schema.optional(Schema.Struct({ name: Schema.String, bytes: Schema.Number })),
 });
 type InstalledRelease = typeof InstalledRelease.Type;
 const encodeActiveRelease = Schema.encodeEffect(Schema.fromJsonString(ActiveRelease));
@@ -74,7 +74,7 @@ const isAcpProcessExitedError = Schema.is(EffectAcpErrors.AcpProcessExitedError)
 
 export interface AntigravityExecutable {
   readonly executablePath: string;
-  readonly harnessPath: string;
+  readonly harnessPath: string | null;
   readonly source: "override" | "managed" | "path";
   readonly version: string | null;
   readonly managedVersionDirectory: string | null;
@@ -136,8 +136,22 @@ const wrapFailure = (operation: string, detail: string) => (cause: unknown) =>
 
 function executableNames(platform: NodeJS.Platform) {
   return platform === "win32"
-    ? { executable: "agy_acp_server.exe", harness: "localharness_external.exe" }
-    : { executable: "agy_acp_server.par", harness: "localharness_external" };
+    ? {
+        executable: "agy_acp_server.exe",
+        cliExecutable: "agy.exe",
+        harness: "localharness_external.exe",
+      }
+    : {
+        executable: "agy_acp_server.par",
+        cliExecutable: "antigravity",
+        harness: "localharness_external",
+      };
+}
+
+function isModernCliExecutableName(platform: NodeJS.Platform, name: string) {
+  return platform === "win32"
+    ? /^(?:agy|antigravity)(?:\.(?:exe|cmd|bat))?$/i.test(name)
+    : /^(?:agy|antigravity)$/i.test(name);
 }
 
 function isRunning(state: ProviderInstallState) {
@@ -219,26 +233,40 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
   ) {
     const directory = path.join(versionsDirectory, releaseId);
     const record = yield* readRecord(path.join(directory, RELEASE_RECORD), InstalledRelease);
+    const hasHarness = record.harness !== undefined;
+    const validExecutableName = hasHarness
+      ? record.executable.name === names.executable
+      : record.executable.name === names.executable ||
+        isModernCliExecutableName(platform, record.executable.name);
     if (
       record.releaseId !== releaseId ||
-      record.executable.name !== names.executable ||
-      record.harness.name !== names.harness ||
+      !validExecutableName ||
       !Number.isSafeInteger(record.executable.bytes) ||
       record.executable.bytes <= 0 ||
-      !Number.isSafeInteger(record.harness.bytes) ||
-      record.harness.bytes <= 0 ||
       !record.version.trim() ||
-      !(yield* executableFile(path.join(directory, names.executable), record.executable.bytes)) ||
-      !(yield* executableFile(path.join(directory, names.harness), record.harness.bytes))
+      !(yield* executableFile(path.join(directory, record.executable.name), record.executable.bytes))
     ) {
       return yield* installationError(
         "resolve",
         "The managed Antigravity runtime is incomplete. Reinstall it.",
       );
     }
+    if (record.harness) {
+      if (
+        record.harness.name !== names.harness ||
+        !Number.isSafeInteger(record.harness.bytes) ||
+        record.harness.bytes <= 0 ||
+        !(yield* executableFile(path.join(directory, names.harness), record.harness.bytes))
+      ) {
+        return yield* installationError(
+          "resolve",
+          "The managed Antigravity runtime is incomplete. Reinstall it.",
+        );
+      }
+    }
     return {
-      executablePath: path.join(directory, names.executable),
-      harnessPath: path.join(directory, names.harness),
+      executablePath: path.join(directory, record.executable.name),
+      harnessPath: record.harness ? path.join(directory, names.harness) : null,
       source: "managed",
       version: record.version,
       managedVersionDirectory: directory,
@@ -252,8 +280,11 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     if (!(yield* executableFile(candidate))) return null;
     const executablePath = yield* fs.realPath(candidate);
     const directory = path.dirname(executablePath);
-    const harnessPath = path.join(directory, names.harness);
-    if (!(yield* executableFile(harnessPath))) return null;
+    const candidateHarnessPath = path.join(directory, names.harness);
+    const hasHarness = yield* executableFile(candidateHarnessPath);
+    const isModernCli = isModernCliExecutableName(platform, path.basename(executablePath));
+    if (!hasHarness && !isModernCli) return null;
+    const harnessPath = hasHarness ? candidateHarnessPath : null;
     const realVersions = yield* fs.realPath(versionsDirectory).pipe(Effect.option);
     if (
       Option.isSome(realVersions) &&
@@ -261,7 +292,12 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
       /^[a-f0-9]{64}$/u.test(path.basename(directory))
     ) {
       const installed = yield* completedRelease(path.basename(directory));
-      return { ...installed, executablePath, harnessPath, source } satisfies AntigravityExecutable;
+      return {
+        ...installed,
+        executablePath,
+        harnessPath: installed.harnessPath ?? harnessPath,
+        source,
+      } satisfies AntigravityExecutable;
     }
     return {
       executablePath,
@@ -307,9 +343,11 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         const active = yield* readRecord(activePath, ActiveRelease);
         return yield* completedRelease(active.releaseId);
       }
-      for (const candidate of pathCandidates(names.executable, processEnvironment)) {
-        const selected = yield* fromExternal(candidate, "path");
-        if (selected) return selected;
+      for (const binaryName of [names.cliExecutable, names.executable]) {
+        for (const candidate of pathCandidates(binaryName, processEnvironment)) {
+          const selected = yield* fromExternal(candidate, "path");
+          if (selected) return selected;
+        }
       }
       return yield* installationError(
         "resolve",
@@ -401,9 +439,10 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
           clientInfo: { name: "dsh-acp-agents", version: "0.0.0" },
         });
         const initialized = yield* runtime.initialize();
+        const agentName = initialized.agentInfo?.name;
         if (
-          initialized.agentInfo?.name !== "antigravity-acp" ||
-          initialized.agentInfo.version !== expectedVersion ||
+          (agentName !== "antigravity-acp" && agentName !== "Antigravity ACP Server") ||
+          initialized.agentInfo?.version !== expectedVersion ||
           // Antigravity 1.1.1 may report protocol 2 with legacy ACP; choose wire format from the response shape.
           (initialized.protocolVersion !== 1 && initialized.protocolVersion !== 2) ||
           initialized.agentCapabilities?.loadSession !== true ||

@@ -92,6 +92,27 @@ export function antigravityPermissionMode(runtimeMode: RuntimeMode): string {
   }
 }
 
+export function antigravitySessionMode(
+  modeId: string | undefined,
+  modeState?: {
+    readonly availableModes?: ReadonlyArray<{ readonly id: string }>;
+  },
+): string | undefined {
+  if (!modeId) return undefined;
+  const available = modeState?.availableModes?.map((mode) => mode.id).filter(Boolean) ?? [];
+  if (available.length === 0 || available.includes(modeId)) return modeId;
+  if (modeId === "yolo") {
+    if (available.includes("auto")) return "auto";
+    if (available.includes("accept-edits")) return "accept-edits";
+    return available.includes("default") ? "default" : undefined;
+  }
+  if (modeId === "auto_edit") {
+    if (available.includes("accept-edits")) return "accept-edits";
+    return available.includes("default") ? "default" : undefined;
+  }
+  return available.includes("default") ? "default" : undefined;
+}
+
 function antigravityModelOptions(
   configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
 ) {

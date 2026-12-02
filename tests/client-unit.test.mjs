@@ -275,11 +275,16 @@ test('handlePickerKeyDown lets ArrowLeft/Home/End edit non-empty search text and
   assert.equal(shiftTab.prevented, true);
   assert.equal(tabFocused, 2);
 
-  // ArrowDown on tab returns focus to search box
+  // ArrowRight on vertical sidebar tab returns focus to search box, and ArrowDown cycles tabs
+  const rightFromTab = makeEvent('ArrowRight', { target: tabBtn });
+  handlePickerKeyDown(rightFromTab, deps);
+  assert.equal(rightFromTab.prevented, true);
+  assert.equal(searchFocused, 1);
+
   const downFromTab = makeEvent('ArrowDown', { target: tabBtn });
   handlePickerKeyDown(downFromTab, deps);
   assert.equal(downFromTab.prevented, true);
-  assert.equal(searchFocused, 1);
+  assert.equal(tabFocused, 3);
 
   // Escape leaves detailPane before closing picker
   const escDetail = makeEvent('Escape');
@@ -574,14 +579,14 @@ test('AgentModelSelect closes immediately when choosing a model, re-selecting cu
     }),
   };
 
-  function makeOpenHarness() {
+  function makeOpenHarness(highlightedIndex = null) {
     const submitted = [];
     const states = [
       true, // 0: open
       'builtin', // 1: activeTab
       [], // 2: acpCatalog
       '', // 3: query
-      null, // 4: highlightedIndex
+      highlightedIndex, // 4: highlightedIndex
       false, // 5: selectionFocus
       null, // 6: toast
       null, // 7: failedAction
@@ -628,15 +633,15 @@ test('AgentModelSelect closes immediately when choosing a model, re-selecting cu
     assert.equal(states[0], false, 'clicking already-selected model must auto-close');
   }
 
-  // 3. Clicking an inline effort pill on another model sets both model + effort & closes
+  // 3. Clicking a side effort option on another highlighted model sets both model + effort & closes
   {
-    const { tree, states, submitted } = makeOpenHarness();
-    const maxPill = collectNodes(tree).find((n) => n.props?.className === 'dsh-acp-ms-ef-pill' && n.props?.['aria-label'] === 'swe-2-1 Max');
-    assert.ok(maxPill, 'inline effort pill must be rendered for model with reasoning');
-    await maxPill.props.onClick({ stopPropagation() {} });
+    const { tree, states, submitted } = makeOpenHarness(1);
+    const maxBtn = collectNodes(tree).find((n) => n.props?.className === 'dsh-acp-ms-effort-btn' && n.props?.['aria-label'] === 'swe-2-1 Max');
+    assert.ok(maxBtn, 'right-side effort button must be rendered for highlighted model with reasoning');
+    await maxBtn.props.onClick({ stopPropagation() {} });
     assert.equal(submitted.length, 1);
     assert.deepEqual({ ...submitted[0] }, { provider: 'builtin', model: 'devin/swe-2-1', reasoningEffort: 'max' });
-    assert.equal(states[0], false, 'clicking inline effort pill must auto-close');
+    assert.equal(states[0], false, 'clicking side effort button must auto-close');
   }
 
   // 4. Keyboard Ctrl+2 / Enter submits & closes
@@ -754,7 +759,7 @@ test('acpModelReasoning does not fabricate defaultEffort before or after directo
     mounted.resetCursor();
     const tree = wrapped.type(wrapped.props);
     return collectNodes(tree)
-      .filter((n) => n.props?.className === 'dsh-acp-ms-ef-pill')
+      .filter((n) => n.props?.className === 'dsh-acp-ms-effort-btn')
       .map((n) => n.props['aria-label']);
   };
   const pillsBefore = renderPills([]);
@@ -1182,8 +1187,127 @@ test('picker preserves non-default reasoningEffort on Enter/Ctrl+1, marks data-h
     assert.equal(states[0], false, `${key} on active model must still close the picker`);
   }
 
-  assert.match(PICKER_CSS, /\.dsh-acp-ms-option\[data-has-efforts="true"\]:hover\s+\.dsh-acp-ms-row-idle-meta/);
-  assert.doesNotMatch(PICKER_CSS, /\.dsh-acp-ms-option:hover\s+\.dsh-acp-ms-row-idle-meta/);
+  assert.match(PICKER_CSS, /\.dsh-acp-ms-menu\[data-has-side-panel="true"\]/);
+  assert.match(PICKER_CSS, /\.dsh-acp-ms-sidebar\b/);
+  assert.match(PICKER_CSS, /\.dsh-acp-ms-effort-pane\b/);
   assert.match(PICKER_CSS, /@media \(max-width: 560px\)[\s\S]*?\bheight:\s*auto;/);
   assert.doesNotMatch(PICKER_CSS, /@media \(max-width: 560px\)[\s\S]*?(?<!-)\bheight:\s*min\(620px/);
+});
+
+test('side-panel picker renders provider logo sidebar, favorites tab/stars, instance badges, and Settings UI supports built-in delete & CLI update progress', async () => {
+  const flushAsync = () => new Promise((resolve) => setImmediate(resolve));
+  const rpcCalls = [];
+  const acpCatalog = [
+    {
+      id: 'codex',
+      baseAgentId: 'codex',
+      name: 'Codex',
+      enabled: true,
+      binaryFound: true,
+      favoriteModels: ['gpt-6.1-sol'],
+      models: [{ id: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: [{ id: 'high', name: 'High' }] }],
+    },
+    {
+      id: 'codex-2',
+      baseAgentId: 'codex',
+      name: 'Codex #2',
+      enabled: true,
+      binaryFound: true,
+      models: [{ id: 'gpt-6.1-sol', name: 'GPT-6.1 Sol' }],
+    },
+    {
+      id: 'antigravity',
+      baseAgentId: 'antigravity',
+      registryAgentId: 'antigravity-acp',
+      name: 'Antigravity',
+      enabled: true,
+      binaryFound: true,
+      models: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon' }],
+    },
+  ];
+  const dir = {
+    subscribe: () => () => {},
+    getSnapshot: () => ({
+      status: 'ready',
+      current: { provider: 'acp:codex-2', model: 'gpt-6.1-sol' },
+      groups: [],
+      failures: [],
+      pending: null,
+    }),
+  };
+
+  // Favorites sidebar tab lists starred models across providers and star toggle persists via agent/save
+  const statesFav = [true, 'favorites', acpCatalog, '', 0];
+  const mounted = mountClientBundle({ states: statesFav });
+  const selector = mounted.registered.get('conversation.input.model').component;
+  const wrapped = selector({
+    sessionId: 's1',
+    available: true,
+    directory: dir,
+    load: async () => {},
+    select: async () => ({ ok: true }),
+    rpc: async (m, p) => { rpcCalls.push([m, p]); return { agents: acpCatalog }; },
+    openAgentSettings: () => true,
+    t: (k) => k,
+    renderHostOptions: () => [],
+  });
+  mounted.resetCursor();
+  const tree = expandTree(wrapped.type(wrapped.props));
+  const allNodes = collectNodes(tree);
+  assert.ok(allNodes.some((n) => n.props?.['data-model-picker-sidebar'] === 'true'));
+  assert.ok(allNodes.some((n) => n.props?.['data-tab-id'] === 'favorites'));
+  assert.ok(allNodes.some((n) => n.props?.className === 'dsh-acp-logo-badge' && n.children.includes('2')));
+  assert.ok(allNodes.some((n) => n.props?.['data-provider-icon'] === 'antigravity'));
+  const visibleRows = allNodes.filter((n) => n.props?.className === 'dsh-acp-ms-option');
+  assert.equal(visibleRows.length, 1, 'favorites tab shows only starred models');
+  const starBtn = allNodes.find((n) => n.props?.className === 'dsh-acp-ms-fav-btn');
+  starBtn.props.onClick({ stopPropagation() {} });
+  await flushAsync();
+  assert.deepEqual(JSON.parse(JSON.stringify(rpcCalls[0])), ['agent/save', { agent: { id: 'codex', favoriteModels: [] } }]);
+
+  // Settings UI renders BOTH reset and delete for builtins + CLI update button/progress bar
+  const settingsCalls = [];
+  const catalog = {
+    agents: [
+      {
+        id: 'claude-code',
+        baseAgentId: 'claude-code',
+        name: 'Claude Code',
+        builtin: true,
+        enabled: true,
+        binaryFound: true,
+        models: [],
+        account: { authenticated: false },
+        cliUpdate: {
+          supported: true,
+          phase: 'downloading',
+          progress: 64,
+          currentVersion: '1.3.0',
+          latestVersion: '1.5.22',
+          updateAvailable: true,
+        },
+      },
+    ],
+  };
+  const mountedSettings = mountClientBundle({ states: makeSettingsStates(catalog, { confirmDelete: 'delete' }) });
+  const SettingsSection = mountedSettings.registered.get('settings.section').component;
+  mountedSettings.resetCursor();
+  const sTree = expandTree(SettingsSection({
+    rpc: async (m, p) => { settingsCalls.push([m, p]); return { agents: [] }; },
+    t: (k, vars) => (vars?.percent !== undefined ? `${k}:${vars.percent}` : k),
+  }));
+  const sNodes = collectNodes(sTree);
+  assert.ok(sNodes.some((n) => n.props?.className === 'dsh-acp-cli-progress'));
+  assert.ok(JSON.stringify(sTree).includes('cli.downloading:64'));
+  assert.ok(sNodes.some((n) => n.type === 'HostButton' && n.children.includes('action.reset')));
+  assert.ok(sNodes.some((n) => n.type === 'HostButton' && n.children.includes('action.delete')));
+  const modal = sNodes.find((n) => n.type === 'Modal');
+  assert.ok(modal);
+  const confirmDelBtn = collectNodes(expandTree(modal.props.footer)).find(
+    (n) => n.type === 'HostButton' && n.children.includes('action.delete'),
+  );
+  assert.ok(confirmDelBtn);
+  confirmDelBtn.props.onClick();
+  await flushAsync();
+  assert.deepEqual(JSON.parse(JSON.stringify(settingsCalls)), [['agent/delete', { id: 'claude-code', mode: 'delete' }]]);
 });

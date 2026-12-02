@@ -48,6 +48,28 @@ export function deriveUniqueAgentId(raw, existingIds, fallbackPrefix = 'custom')
   return sharedDeriveUniqueAgentId(raw, existingIds, fallbackPrefix);
 }
 
+export function resolveProviderIconKey({ providerId, id, baseAgentId, registryAgentId } = {}) {
+  if (providerId === 'builtin') return 'builtin';
+  const raw = String(
+    baseAgentId
+      || registryAgentId
+      || (typeof providerId === 'string' && providerId.startsWith('acp:') ? providerId.slice(4) : providerId)
+      || id
+      || '',
+  )
+    .trim()
+    .toLowerCase();
+  if (!raw) return 'custom';
+  if (raw === 'antigravity-acp' || /^antigravity(?:-|$)/.test(raw)) return 'antigravity';
+  if (raw === 'claude-acp' || raw === 'claude-code' || /^claude(?:-|$)/.test(raw)) return 'claude-code';
+  if (raw === 'codex-acp' || /^codex(?:-|$)/.test(raw) || raw === 'openai') return 'codex';
+  if (/^cursor(?:-|$)/.test(raw)) return 'cursor';
+  if (/^devin(?:-|$)/.test(raw)) return 'devin';
+  if (/^grok(?:-|$)/.test(raw)) return 'grok-build';
+  if (raw === 'builtin' || raw === 'deepseek' || raw === 'dsh') return 'builtin';
+  return raw;
+}
+
 export function safeHttpsIconUrl(raw) {
   const value = typeof raw === 'string' ? raw.trim() : '';
   if (!value) return null;

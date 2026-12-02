@@ -27,6 +27,31 @@ import {
   handlePickerKeyDown,
 } from './picker-data.js';
 import { buildModelSelection, renderPickerPopoverMenu } from './picker-aside.js';
+import { ProviderLogo } from './provider-icons.js';
+
+const BUILTIN_FAVORITES_STORAGE_KEY = 'dsh-acp-builtin-favorites';
+
+function loadBuiltinFavorites() {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(BUILTIN_FAVORITES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((item) => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveBuiltinFavorites(next) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(BUILTIN_FAVORITES_STORAGE_KEY, JSON.stringify(next));
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 function usePickerEffects({ refs, state, actions, host }) {
   const { rootRef, menuRef, triggerRef, groupsRef, itemRefs, prevSessionIdRef, toastSeq } = refs;
@@ -170,6 +195,7 @@ function renderPickerTriggerButton({
   setSelectionFocus,
   locked,
   labels,
+  currentCategory,
   state,
   effortLabel,
   reasoning,
@@ -193,6 +219,18 @@ function renderPickerTriggerButton({
       disabled: locked,
       onClick: onToggle,
     },
+    state?.current || currentCategory
+      ? h(ProviderLogo, {
+          providerId: currentCategory?.id,
+          id: currentCategory?.acpAgentId,
+          baseAgentId: currentCategory?.baseAgentId,
+          registryAgentId: currentCategory?.registryAgentId,
+          iconUrl: currentCategory?.icon,
+          label: labels.agentDisplayName,
+          instanceIndex: currentCategory?.instanceIndex,
+          size: 15,
+        })
+      : null,
     labels.isExternalAgent ? h('span', { className: 'dsh-acp-ms-trigger-agent' }, labels.agentDisplayName) : null,
     !state?.current
       ? h(
@@ -486,6 +524,7 @@ export function AgentModelSelect(props) {
   const itemRefs = useRef([]);
   const [menuPos, setMenuPos] = useState(null);
   const [detailPane, setDetailPane] = useState(null);
+  const [builtinFavorites, setBuiltinFavorites] = useState(loadBuiltinFavorites);
   const id = useId();
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -524,13 +563,16 @@ export function AgentModelSelect(props) {
 
   const accountProviderName = t('provider.account');
   const { categories, filterTabs, allChoices } = useMemo(
-    () => buildPickerCatalog({ groups: state?.groups, acpCatalog, accountProviderName, t }),
-    [state?.groups, acpCatalog, accountProviderName, t],
+    () => buildPickerCatalog({ groups: state?.groups, acpCatalog, accountProviderName, builtinFavorites, t }),
+    [state?.groups, acpCatalog, accountProviderName, builtinFavorites, t],
   );
   const currentProviderId = state?.current?.provider || '';
   const currentCategory = resolveCurrentCategory(categories, currentProviderId, t);
   const currentChoice = useMemo(() => findCurrentChoice(state, allChoices), [allChoices, state?.current]);
-  const effectiveActiveTab = filterTabs.some((tab) => tab.id === activeTab) ? activeTab : filterTabs[0]?.id ?? 'builtin';
+  const effectiveActiveTab =
+    activeTab === 'favorites' || filterTabs.some((tab) => tab.id === activeTab)
+      ? activeTab
+      : filterTabs[0]?.id ?? 'builtin';
   const filteredCategories = useMemo(
     () => filterPickerCategories(categories, effectiveActiveTab, query, rankByName),
     [categories, effectiveActiveTab, query],
@@ -580,6 +622,38 @@ export function AgentModelSelect(props) {
   const waiting = state?.current === null && state?.status === 'loading';
   const labels = buildTriggerLabels({ state, currentChoice, currentCategory, effortLabel, waiting, t });
   const pushToast = (text) => { setFailedAction(null); toastSeq.current += 1; setToast({ seq: toastSeq.current, text }); };
+  const toggleFavorite = (cat, model) => {
+    if (!cat || !model) return;
+    if (!cat.isExternal || !cat.acpAgentId) {
+      const favKey = `${cat.id}::${model.id}`;
+      const list = Array.isArray(builtinFavorites) ? builtinFavorites : [];
+      const exists = list.includes(favKey) || list.includes(model.id);
+      const next = exists
+        ? list.filter((item) => item !== favKey && item !== model.id)
+        : [...list, favKey];
+      setBuiltinFavorites(next);
+      saveBuiltinFavorites(next);
+      return;
+    }
+    const target = (acpCatalog || []).find((a) => a.id === cat.acpAgentId);
+    if (!target) return;
+    const prevFavs = Array.isArray(target.favoriteModels) ? target.favoriteModels : [];
+    const nextFavs = prevFavs.includes(model.id)
+      ? prevFavs.filter((item) => item !== model.id)
+      : [...prevFavs, model.id];
+    setAcpCatalog((cur) =>
+      (cur || []).map((a) => (a.id === target.id ? { ...a, favoriteModels: nextFavs } : a)),
+    );
+    if (typeof rpc === 'function') {
+      void rpc('agent/save', { agent: { id: target.id, favoriteModels: nextFavs } })
+        .then((res) => {
+          if (mountedRef.current && Array.isArray(res?.agents)) setAcpCatalog(res.agents);
+        })
+        .catch(() => {
+          if (mountedRef.current) setAcpCatalog((cur) => (cur || []).map((a) => (a.id === target.id ? { ...a, favoriteModels: prevFavs } : a)));
+        });
+    }
+  };
   const exitDetail = () => {
     setDetailPane(null);
     const focusSearch = () => searchRef.current?.focus();
@@ -603,7 +677,7 @@ export function AgentModelSelect(props) {
       },
     },
     renderPickerTriggerButton({
-      triggerRef, id, open, busy, waiting, selectionFocus, setSelectionFocus, locked, labels, state, effortLabel, reasoning,
+      triggerRef, id, open, busy, waiting, selectionFocus, setSelectionFocus, locked, labels, currentCategory, state, effortLabel, reasoning,
       onToggle: () => { if (open) actions.close(true); else actions.show(); }, t,
     }),
     mounted
@@ -612,9 +686,9 @@ export function AgentModelSelect(props) {
             menuRef, id, menuPos, state, busy, motionState, open, filterTabs, effectiveActiveTab, setActiveTab,
             setHighlightedIndex, searchRef, query, setQuery, groupsRef, filteredCategories, allChoices,
             itemRefs, locked, close: actions.close, triggerRef, renderHostOptions, renderHostPane, detailPane,
-            setDetailPane, exitDetail, computeEffortChoices,
+            setDetailPane, exitDetail, computeEffortChoices, sessionId,
             ...preview, chooseModel: actions.chooseModel, chooseModelWithEffort: actions.chooseModelWithEffort,
-            chooseOption: actions.chooseOption,
+            chooseOption: actions.chooseOption, onToggleFavorite: toggleFavorite,
             savingOption, t, reportHostOptionFailure: pushToast,
             onManageAgents: () => { actions.close(false); if (openAgentSettings?.() === false) pushToast(t('error.settingsNav')); },
           }),
