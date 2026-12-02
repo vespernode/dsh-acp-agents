@@ -6,7 +6,7 @@ import {
   IconAgentPresetOutlineRegular,
   IconChevronRightOutlineRegular,
 } from './primitives.js';
-import { ADD_PROVIDER_CARDS, safeHttpsIconUrl } from './utils.js';
+import { ACP_REGISTRY_ICON_BASE, ADD_PROVIDER_CARDS, resolveProviderIconKey, safeHttpsIconUrl } from './utils.js';
 
 const WAITING_INTERACTION_KINDS = new Set(['approval', 'question']);
 
@@ -55,9 +55,14 @@ function delegationStateDot(status, quiet, pendingLabel) {
   return 'warning';
 }
 
-function formatElapsedSeconds(seconds) {
-  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-}
+const DELEGATION_BRAND_ICON_FILES = {
+  cursor: 'cursor.svg',
+  'grok-build': 'grok-build.svg',
+  gemini: 'gemini.svg',
+  copilot: 'github-copilot-cli.svg',
+};
+
+const REGISTRY_SLUG_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
 
 function resolveAgentIcon(data) {
   const explicit = safeHttpsIconUrl(data?.agentIcon);
@@ -73,7 +78,22 @@ function resolveAgentIcon(data) {
     const prefixed = ADD_PROVIDER_CARDS.find((card) => id.startsWith(`${card.id}-`));
     if (prefixed?.icon) return safeHttpsIconUrl(prefixed.icon);
   }
+  const brandKey = resolveProviderIconKey({
+    id: data?.agentId,
+    baseAgentId: data?.baseAgentId,
+    registryAgentId: data?.registryAgentId,
+  });
+  const brandFile = DELEGATION_BRAND_ICON_FILES[brandKey];
+  if (brandFile) return `${ACP_REGISTRY_ICON_BASE}/${brandFile}`;
+  const slug = typeof data?.registryAgentId === 'string' ? data.registryAgentId.trim() : '';
+  if (slug && REGISTRY_SLUG_RE.test(slug)) {
+    return `${ACP_REGISTRY_ICON_BASE}/${encodeURIComponent(slug)}.svg`;
+  }
   return null;
+}
+
+function formatElapsedSeconds(seconds) {
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
 export function buildDelegationViewModel(data, now, t) {

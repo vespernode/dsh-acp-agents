@@ -14,7 +14,7 @@ export const BUILTIN_REGISTRY_IDS = new Set(['claude-acp', 'codex-acp', 'antigra
 
 // ACP runtime "Add provider" card grid: first-class presets get the official ACP
 // registry brand icons (same CDN the registry list uses).
-const ACP_REGISTRY_ICON_BASE = 'https://cdn.agentclientprotocol.com/registry/v1/latest';
+export const ACP_REGISTRY_ICON_BASE = 'https://cdn.agentclientprotocol.com/registry/v1/latest';
 export const ADD_PROVIDER_CARDS = [
   { id: 'claude-code', label: 'Claude Code', icon: `${ACP_REGISTRY_ICON_BASE}/claude-acp.svg` },
   { id: 'codex', label: 'OpenAI Codex', icon: `${ACP_REGISTRY_ICON_BASE}/codex-acp.svg` },
@@ -48,26 +48,46 @@ export function deriveUniqueAgentId(raw, existingIds, fallbackPrefix = 'custom')
   return sharedDeriveUniqueAgentId(raw, existingIds, fallbackPrefix);
 }
 
+function normalizeBrandKey(raw) {
+  const value = String(raw || '').trim().toLowerCase();
+  if (!value) return null;
+  if (value === 'antigravity-acp' || /^antigravity(?:-|$)/.test(value)) return 'antigravity';
+  if (value === 'claude-acp' || value === 'claude-code' || /^claude(?:-|$)/.test(value) || value === 'anthropic') return 'claude-code';
+  if (value === 'codex-acp' || /^codex(?:-|$)/.test(value) || /^openai(?:-|$)/.test(value) || /^chatgpt(?:-|$)/.test(value)) return 'codex';
+  if (/^cursor(?:-|$)/.test(value)) return 'cursor';
+  if (/^devin(?:-|$)/.test(value) || value === 'cognition') return 'devin';
+  if (/^grok(?:-|$)/.test(value) || /^xai(?:-|$)/.test(value)) return 'grok-build';
+  if (/^gemini(?:-|$)/.test(value) || /^google(?:-|$)/.test(value)) return 'gemini';
+  if (/^(?:github-)?copilot(?:-|$)/.test(value)) return 'copilot';
+  if (/^deepseek(?:-|$)/.test(value) || value === 'dsh') return 'deepseek';
+  return null;
+}
+
 export function resolveProviderIconKey({ providerId, id, baseAgentId, registryAgentId } = {}) {
-  if (providerId === 'builtin') return 'builtin';
-  const raw = String(
-    baseAgentId
-      || registryAgentId
-      || (typeof providerId === 'string' && providerId.startsWith('acp:') ? providerId.slice(4) : providerId)
-      || id
-      || '',
-  )
-    .trim()
-    .toLowerCase();
-  if (!raw) return 'custom';
-  if (raw === 'antigravity-acp' || /^antigravity(?:-|$)/.test(raw)) return 'antigravity';
-  if (raw === 'claude-acp' || raw === 'claude-code' || /^claude(?:-|$)/.test(raw)) return 'claude-code';
-  if (raw === 'codex-acp' || /^codex(?:-|$)/.test(raw) || raw === 'openai') return 'codex';
-  if (/^cursor(?:-|$)/.test(raw)) return 'cursor';
-  if (/^devin(?:-|$)/.test(raw)) return 'devin';
-  if (/^grok(?:-|$)/.test(raw)) return 'grok-build';
-  if (raw === 'builtin' || raw === 'deepseek' || raw === 'dsh') return 'builtin';
-  return raw;
+  const stripAcp = (v) => (typeof v === 'string' && v.startsWith('acp:') ? v.slice(4) : v);
+  const clean = (v) => String(v || '').trim().toLowerCase();
+  const isGeneric = (v) => !v || v === 'custom' || v === 'builtin' || v === 'default' || v === 'registry';
+
+  if (clean(providerId) === 'builtin' && isGeneric(clean(id)) && isGeneric(clean(registryAgentId))) {
+    return 'builtin';
+  }
+
+  const candidates = [
+    clean(baseAgentId),
+    clean(registryAgentId),
+    clean(stripAcp(providerId)),
+    clean(id),
+  ];
+  for (const candidate of candidates) {
+    if (isGeneric(candidate)) continue;
+    const matched = normalizeBrandKey(candidate);
+    if (matched) return matched;
+  }
+  for (const candidate of candidates) {
+    if (!isGeneric(candidate)) return candidate;
+  }
+  if (candidates.includes('builtin')) return 'builtin';
+  return 'custom';
 }
 
 export function safeHttpsIconUrl(raw) {

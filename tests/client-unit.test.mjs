@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import {
   sanitizeAgentId,
   deriveUniqueAgentId,
+  resolveProviderIconKey,
   safeHttpsIconUrl,
   copyTextToClipboard,
   parseModelDisplay,
@@ -1310,4 +1311,108 @@ test('side-panel picker renders provider logo sidebar, favorites tab/stars, inst
   confirmDelBtn.props.onClick();
   await flushAsync();
   assert.deepEqual(JSON.parse(JSON.stringify(settingsCalls)), [['agent/delete', { id: 'claude-code', mode: 'delete' }]]);
+});
+
+test('provider logos map Cursor, Grok, and DSH whale accurately without colliding instance badges', () => {
+  assert.equal(
+    resolveProviderIconKey({ id: 'cursor', baseAgentId: 'custom', registryAgentId: 'cursor', providerId: 'acp:cursor' }),
+    'cursor',
+  );
+  assert.equal(
+    resolveProviderIconKey({ id: 'grok-build', baseAgentId: 'custom', registryAgentId: 'grok-build' }),
+    'grok-build',
+  );
+  assert.equal(resolveProviderIconKey({ providerId: 'builtin', baseAgentId: 'builtin' }), 'builtin');
+  assert.equal(resolveProviderIconKey({ providerId: 'deepseek-account', baseAgentId: 'builtin' }), 'deepseek');
+  assert.equal(resolveProviderIconKey({ providerId: 'magpie', baseAgentId: 'builtin' }), 'magpie');
+  assert.equal(resolveProviderIconKey({ id: 'my-bot', baseAgentId: 'codex' }), 'codex');
+
+  const acpCatalog = [
+    {
+      id: 'cursor',
+      baseAgentId: 'custom',
+      registryAgentId: 'cursor',
+      name: 'Cursor',
+      enabled: true,
+      binaryFound: true,
+      models: [{ id: 'auto', name: 'Auto' }],
+    },
+    {
+      id: 'grok-build',
+      baseAgentId: 'custom',
+      registryAgentId: 'grok-build',
+      name: 'Grok Build',
+      enabled: true,
+      binaryFound: true,
+      models: [{ id: 'grok-4', name: 'Grok 4' }],
+    },
+  ];
+  const { categories } = buildPickerCatalog({
+    groups: [
+      { id: 'deepseek-account', name: 'DeepSeek Account', models: [{ id: 'deepseek-chat', name: 'DeepSeek' }] },
+      { id: 'magpie', name: 'Magpie', models: [{ id: 'm1', name: 'M1' }] },
+    ],
+    acpCatalog,
+    accountProviderName: 'DeepSeek Account',
+    t: (k) => k,
+  });
+  const extCats = categories.filter((c) => c.isExternal);
+  assert.equal(extCats.length, 2);
+  assert.equal(extCats[0].instanceIndex, null, 'Cursor and Grok must not collide under custom instance badges');
+  assert.equal(extCats[1].instanceIndex, null);
+
+  const states = [true, 'builtin', acpCatalog, '', 0];
+  const mounted = mountClientBundle({ states });
+  const selector = mounted.registered.get('conversation.input.model').component;
+  const wrapped = selector({
+    sessionId: 's1',
+    available: true,
+    directory: {
+      subscribe: () => () => {},
+      getSnapshot: () => ({
+        status: 'ready',
+        current: { provider: 'acp:cursor', model: 'auto' },
+        groups: [
+          { id: 'deepseek-account', name: 'DeepSeek Account', models: [{ id: 'deepseek-chat', name: 'DeepSeek' }] },
+          { id: 'magpie', name: 'Magpie', models: [{ id: 'm1', name: 'M1' }] },
+        ],
+        failures: [],
+        pending: null,
+      }),
+    },
+    load: async () => {},
+    select: async () => ({ ok: true }),
+    rpc: async () => ({ agents: acpCatalog }),
+    openAgentSettings: () => true,
+    t: (k) => k,
+    renderHostOptions: () => [],
+  });
+  mounted.resetCursor();
+  const tree = expandTree(wrapped.type(wrapped.props));
+  const nodes = collectNodes(tree);
+
+  const cursorLogos = nodes.filter((n) => n.props?.['data-provider-icon'] === 'cursor');
+  assert.ok(cursorLogos.length > 0, 'Cursor must render dedicated cursor icon');
+  assert.ok(cursorLogos.every((logo) => collectNodes(logo).some((c) => c.type === 'svg')));
+  assert.equal(cursorLogos.some((logo) => collectNodes(logo).some((c) => c.props?.className === 'dsh-acp-logo-letter')), false);
+
+  const builtinTabLogo = nodes.find((n) => n.props?.['data-tab-id'] === 'builtin' && collectNodes(n).some((c) => c.type === 'svg' && c.props?.viewBox === '0 0 50 50'));
+  assert.ok(builtinTabLogo, 'builtin tab must render official DeepSeek whale 50x50 SVG');
+
+  const deepseekCatLogo = nodes.find((n) => n.props?.['data-provider-icon'] === 'deepseek');
+  assert.ok(deepseekCatLogo && collectNodes(deepseekCatLogo).some((c) => c.type === 'svg' && c.props?.viewBox === '0 0 50 50'));
+
+  const magpieLogo = nodes.find((n) => n.props?.['data-provider-icon'] === 'magpie');
+  assert.ok(magpieLogo && collectNodes(magpieLogo).some((c) => c.props?.className === 'dsh-acp-logo-letter' && c.children.includes('M')));
+
+  const DelegationRow = mounted.registered.get('conversation.chat.node').component;
+  mounted.resetCursor();
+  const delRow = expandTree(DelegationRow({
+    node: { data: { childId: 'c1', runId: 'r1', agentId: 'cursor', agentName: 'Cursor', model: 'auto' } },
+    openChild() {},
+    t: (k) => k,
+  }));
+  const delImg = collectNodes(delRow).find((n) => n.type === 'img');
+  assert.ok(delImg);
+  assert.equal(delImg.props.src, 'https://cdn.agentclientprotocol.com/registry/v1/latest/cursor.svg');
 });

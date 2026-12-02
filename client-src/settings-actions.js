@@ -547,6 +547,7 @@ async function createRegistryInstance({
       description: regAgent?.description || '',
       registrySource: 'registry',
       registryAgentId: registryId,
+      ...(regAgent?.icon ? { icon: regAgent.icon } : {}),
       command: '',
       args: [],
       enabled: true,

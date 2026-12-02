@@ -771,9 +771,17 @@ html[data-ds-theme-source="dark"] .dsh-acp-provider-icon img {
   object-fit: contain;
 }
 .dsh-acp-logo-letter {
-  font-family: var(--dsw-font-family-mono, monospace);
-  font-size: 10px;
-  font-weight: 700;
+  width: 100%;
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-2, rgba(128, 128, 128, 0.14));
+  font-family: var(--dsw-font-family-sans, system-ui, -apple-system, sans-serif);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
   color: var(--dsw-alias-label-secondary);
 }
 .dsh-acp-logo-badge {

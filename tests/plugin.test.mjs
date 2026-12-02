@@ -654,3 +654,110 @@ test('adapter listModels and resolveModel normalize reasoning efforts into host-
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('host 0.2.2 subagent registration succeeds without defineTool, registerContinuationPolicy, or drainChildren and passes top-level cwd', async (t) => {
+  mockPreparedConnection(t);
+  await allowDesktopConfirm(t);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-dsh-022-'));
+  const storeFile = path.join(dir, 'acp-agents.json');
+  saveAgentsConfig([
+    {
+      id: 'codex-2',
+      baseAgentId: 'codex',
+      name: 'Codex #2',
+      command: 'node',
+      enabled: true,
+      allowAsSubagent: true,
+      models: [{ id: 'gpt-6.1-sol' }],
+    },
+  ], storeFile);
+
+  const providers = new Map();
+  const tools = new Map();
+  const activations = [];
+  const interrupted = [];
+  let drainedDescendants = 0;
+
+  // Simulate DSH 0.2.2-rc.5 subagents service: no registerContinuationPolicy, no drainChildren.
+  const subagents = {
+    registerProvider(provider) {
+      providers.set(provider.name, provider);
+      return () => providers.delete(provider.name);
+    },
+    getProvider(name) {
+      return providers.get(name);
+    },
+    resolveMaxDepth() {
+      return 3;
+    },
+    async startActivation(spec) {
+      activations.push(spec);
+      return { childId: spec.childId, result: new Promise(() => {}) };
+    },
+    interrupt(childId, authority) {
+      interrupted.push({ childId, authority });
+    },
+    async drainDescendants() {
+      drainedDescendants += 1;
+    },
+  };
+
+  const ctx = {
+    agents: new Map(),
+    subagents,
+    effect: (fn) => fn(),
+    on: () => () => {},
+    tools: {
+      register(definition) {
+        tools.set(definition.name, definition);
+        return () => tools.delete(definition.name);
+      },
+    },
+    logger: { warn() {} },
+  };
+  ctx.get = (name) => ctx[name];
+
+  const manager = createAcpAgentsManager(ctx, { storeFile });
+  try {
+    // Omit options.defineTool so Electron app.asar fallback (raw tool spec) runs,
+    // and install tasks against a 0.2.2-rc.5 subagents object without registerContinuationPolicy.
+    manager.tasks.install(ctx);
+    registerDelegation(ctx, manager);
+
+    assert.ok(subagents.getProvider(DELEGATION_PROVIDER), 'configured-acp subagent provider must be registered');
+    assert.deepEqual([...tools.keys()].sort(), ['acp_agents', 'acp_cancel', 'acp_delegate', 'acp_result']);
+    for (const def of tools.values()) {
+      assert.equal(def.parameters?.type, 'object');
+      assert.equal(typeof def.output?.render, 'function');
+    }
+
+    const parent = {
+      id: 'parent-022',
+      status: 'idle',
+      inbox: { nextTurn: [], nextStep: [], remove() {} },
+      followup() {},
+      steer() {},
+      session: { header: { cwd: dir }, snapshotEvents: () => [], append() {} },
+    };
+    ctx.agents.set(parent.id, parent);
+    const signal = new AbortController().signal;
+
+    const launched = await tools.get('acp_delegate').execute(
+      { agent: 'codex-2', prompt: 'say hi' },
+      { agent: parent, signal },
+    );
+    assert.equal(activations.length, 1);
+    assert.equal(activations[0].cwd, dir, 'startActivation must receive top-level cwd for DSH 0.2.2');
+    assert.equal(activations[0].environment.cwd, dir);
+
+    // Simulate reload where `active` map no longer holds the activation: cancel must use interrupt(), never drainDescendants().
+    const reopened = (await import('../lib/tasks.js')).createTaskStore(ctx, storeFile);
+    await reopened.cancel(parent, launched.taskId);
+    assert.equal(interrupted.length, 1);
+    assert.equal(interrupted[0].childId, launched.subagentId);
+    assert.equal(drainedDescendants, 0);
+  } finally {
+    await manager.dispose();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
