@@ -94,7 +94,9 @@ export function apply(ctx) {
           name: 'conversation.chat.node',
           key: 'acp-activity',
           locale: NS,
-          inject: () => ({}),
+          inject: (sessionId) => ({
+            readActivity: () => rpc('live-activity', { sessionId }),
+          }),
         },
         LiveActivityRow,
       );

@@ -5905,17 +5905,39 @@ var activityDefinition = {
   kind: "acp-activity",
   target: "chat",
   match(event) {
+    if (event.type === "turn/start") {
+      return { id: `turn-${event.data?.turn ?? event.seq}`, role: "start" };
+    }
     if (event.type === "acp-activity/start") return { id: event.data.runId, role: "start" };
     if (event.type === "acp-activity/update") return { id: event.data.runId, role: "update" };
     if (event.type === "acp-activity/end") return { id: event.data.runId, role: "update" };
     return null;
   },
-  start: (_context, match) => match.event.data,
+  start: (_context, match) => {
+    if (match.event.type === "turn/start") {
+      return { liveTurn: true, turn: match.event.data?.turn ?? null, startedAt: match.event.time || 0 };
+    }
+    return match.event.data;
+  },
   update: (context, match) => ({ ...context.state, ...match.event.data }),
   buildViewNode(context) {
     if (!context.start || !context.state) return null;
     const turnEndKind = context.start.location.turn?.end?.data?.reason?.kind;
     const endedByTurn = Boolean(turnEndKind);
+    if (context.state.liveTurn) {
+      if (endedByTurn) return null;
+      return {
+        key: context.key,
+        id: context.id,
+        kind: "acp-activity",
+        target: "chat",
+        anchorSeq: context.start.event.seq,
+        location: context.start.location,
+        visibility: "visible",
+        processVisibility: "independent",
+        data: context.state
+      };
+    }
     return {
       key: context.key,
       id: context.id,
@@ -5936,15 +5958,43 @@ function formatDuration(seconds) {
   if (!Number.isFinite(seconds) || seconds < 0) return "0s";
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
-function LiveActivityRow({ node, t }) {
-  const data = node?.data || {};
-  const running = !data.endedAt;
+function LiveActivityRow({ node, readActivity, t }) {
+  const nodeData = node?.data || {};
+  const isLiveTurn = nodeData.liveTurn === true;
+  const [liveData, setLiveData] = useState(null);
+  useEffect(() => {
+    if (!isLiveTurn || typeof readActivity !== "function") return void 0;
+    let cancelled = false;
+    let inFlight = false;
+    const poll = async () => {
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        const res = await readActivity();
+        if (!cancelled) setLiveData(res?.activity || null);
+      } catch {
+      } finally {
+        inFlight = false;
+      }
+    };
+    void poll();
+    const id = setInterval(() => void poll(), 500);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [isLiveTurn, readActivity, node?.id]);
+  const turnStartedAt = Number(nodeData.startedAt) || 0;
+  const stalePreviousTurn = isLiveTurn && liveData?.endedAt && turnStartedAt > 0 && Number(liveData.startedAt || 0) < turnStartedAt - 2e3;
+  const data = isLiveTurn ? stalePreviousTurn ? null : liveData : nodeData;
+  const running = Boolean(data) && !data.endedAt;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!running) return void 0;
     const id = setInterval(() => setNow(Date.now()), 1e3);
     return () => clearInterval(id);
   }, [running]);
+  if (!data) return null;
   const retryCount = Number(data.retry?.count) || 0;
   const retrying = running && data.retry?.active === true;
   const activeTools = Array.isArray(data.activeTools) ? data.activeTools : [];
@@ -6094,7 +6144,9 @@ function apply(ctx) {
           name: "conversation.chat.node",
           key: "acp-activity",
           locale: NS,
-          inject: () => ({})
+          inject: (sessionId) => ({
+            readActivity: () => rpc("live-activity", { sessionId })
+          })
         },
         LiveActivityRow
       );
