@@ -8,7 +8,8 @@ import { saveAgentPatch } from '../client-src/settings-actions.js';
 import { createAcpAgentsManager } from '../lib/index.js';
 import { AcpSessionConnection } from '../lib/acp-session.js';
 import { AcpTurnExecution, extractToolCallOutputText } from '../lib/acp-turn.js';
-import { modelsFromConfigOptions } from '../lib/acp-config-options.js';
+import { modelsFromConfigOptions, parseModelVariant } from '../lib/acp-config-options.js';
+import { extractModelsFromProbe } from '../lib/catalog-models.js';
 import { probeAcpAgent } from '../lib/acp-probe.js';
 import { AgentAuthManager } from '../lib/agent-auth.js';
 import { agentRuntimeIdentity, initAgentRuntime, runtimeBundle, configureRuntimeHost } from '../lib/agent-runtime.js';
@@ -378,6 +379,32 @@ test('dynamic select, boolean, empty values and nonstandard reasoning IDs surviv
   await conn.syncOption('context', '128k');
   assert.deepEqual(applied, [['fast', false], ['format', ''], ['context', '128k']]);
   await assert.rejects(conn.syncOption('fast', 'false'), /not available/);
+});
+
+test('model descriptors stay attached to the active model only', () => {
+  const options = [
+    { id: 'model', category: 'model', type: 'select', currentValue: 'alpha', options: [{ value: 'alpha' }, { value: 'beta' }] },
+    { id: 'effort', category: 'reasoning_effort', type: 'select', currentValue: 'high', options: [{ value: 'high' }] },
+  ];
+  const models = modelsFromConfigOptions(options);
+  assert.deepEqual(models.map((model) => model.id), ['alpha', 'beta']);
+  assert.equal(models[0].defaultEffort, 'high');
+  assert.equal(models[1].options, undefined);
+
+  const probed = extractModelsFromProbe({
+    configOptionsFormat: 'descriptors',
+    currentModelId: 'alpha',
+    models: [{ id: 'alpha', name: 'Alpha' }, { id: 'beta', name: 'Beta' }],
+    configOptions: [{ id: 'effort', type: 'select', category: 'reasoning_effort', currentValue: 'high', options: [{ id: 'high', label: 'High' }] }],
+  });
+  assert.equal(probed[0].defaultEffort, 'high');
+  assert.equal(probed[1].options, undefined);
+});
+
+test('legacy model variants select the base model and synchronize option values', () => {
+  const parsed = parseModelVariant('grok-4.7[context=256k,reasoning_effort=high,fast=true]');
+  assert.equal(parsed.modelId, 'grok-4.7');
+  assert.deepEqual([...parsed.options], [['context', '256k'], ['reasoning_effort', 'high'], ['fast', 'true']]);
 });
 
 test('generic schema elicitation uses the existing question surface and returns typed answers', async () => {

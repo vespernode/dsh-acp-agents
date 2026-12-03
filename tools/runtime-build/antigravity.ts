@@ -229,6 +229,7 @@ export function antigravitySessionOptions(input: {
     authenticateEagerly: true,
     resumeMethod: "resume" as const,
     cancelBehavior: "wait-for-prompt" as const,
+    acceptsUnadvertisedHttpMcp: true,
     clientCapabilities: {
       fs: { readTextFile: true, writeTextFile: true },
       terminal: false,

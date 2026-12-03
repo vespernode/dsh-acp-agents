@@ -7,6 +7,41 @@
   "description": "Build-time ACP runtime base snapshot with selected upstream overlays; MIT license in LICENSE. No external checkout required.",
   "overlays": [
     {
+      "revision": "c08a5895beb016dcfabfaf9cd262a88ac98ad594",
+      "files": ["packages/provider-acp-registry/src/server/AcpRegistrySupport.ts"],
+      "adaptation": "Windows platform resolution keeps Linux libc detection out of the Windows path while retaining the Effect 4.0.5 runtime snapshot."
+    },
+    {
+      "revision": "51ffe1792f05b31919e9cca4dd1d33b48ec4a493",
+      "files": ["packages/provider-acp-registry/src/server/auth.ts"],
+      "adaptation": "Long terminal login errors retain their tail and avoid splitting UTF-16 surrogate pairs."
+    },
+    {
+      "revision": "4025a2f802d35478d63c15182a70e9ad831ae0e5",
+      "files": ["packages/provider-acp/src/server/elicitationForm.ts"],
+      "adaptation": "Titled choices preserve empty values and titles."
+    },
+    {
+      "revision": "63c054ed3c464d70a8a1944cc5d3393b4a88c73a",
+      "files": ["apps/server/src/provider/acp/AntigravityProtocol.ts"],
+      "adaptation": "Failed Antigravity edits retain tool error content and omit synthetic omitted patches."
+    },
+    {
+      "revision": "bb7885f76d3c2bfe6885cf4b391c1eed5a722048",
+      "files": ["apps/server/src/provider/acp/AntigravityAcpSupport.ts", "packages/provider-acp/src/server/AcpSessionRuntime.ts"],
+      "adaptation": "Dedicated Antigravity sessions can pass HTTP MCP servers when the agent omits MCP capability advertisement."
+    },
+    {
+      "revision": "faef9d96b1538c7c83d667736e02f4402defe1f3",
+      "files": ["apps/server/src/provider/acp/AntigravityAcpSupport.ts"],
+      "adaptation": "The Antigravity runtime advertises acceptance of unadvertised HTTP MCP servers and waits for profile MCP tools before the first prompt."
+    },
+    {
+      "revision": "ddc72ec5c99e28788ff1a621bfb22e537a944bab",
+      "files": ["packages/provider-acp/src/server/adapter.ts", "../../lib/acp-config-options.js", "../../lib/llm-adapter.js", "../../lib/delegation-runner.js"],
+      "adaptation": "The model catalog check follows option application in the host adapter flow. The runtime snapshot has no adapter.ts source, so the equivalent ordering is applied in the DSH host modules."
+    },
+    {
       "revision": "5ceabb3fe8f71a4fe10d50caa2411444a2f27d41",
       "files": [
         "apps/server/src/provider/AntigravityAuth.ts",

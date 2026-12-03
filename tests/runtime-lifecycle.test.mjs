@@ -8,7 +8,8 @@ import { apply, createAcpAgentsManager } from '../lib/index.js';
 import { AcpSessionConnection } from '../lib/acp-session.js';
 import { AcpTurnExecution } from '../lib/acp-turn.js';
 import { configureRuntimeHost, initAgentRuntime, runtimeBundle } from '../lib/agent-runtime.js';
-import { prepareConversationPrompt } from '../lib/prompt-context.js';
+import { prepareConversationPrompt, recentConversationHandoff } from '../lib/prompt-context.js';
+import { syncModelWithOptions } from '../lib/acp-config-options.js';
 import { createTaskStore } from '../lib/tasks.js';
 import { writeJsonStore } from '../lib/store-file.js';
 import { approvalPolicyOf } from '../lib/host-contract.js';
@@ -248,6 +249,61 @@ test('P1-5: prepareConversationPrompt passes slash commands verbatim, skips own 
     await manager.dispose();
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('context handoff preserves cursor, tool traces, and a bounded transcript', () => {
+  const conn = new AcpSessionConnection({ cwd: os.tmpdir(), agentConfig: { id: 'resume', name: 'Resume' }, resumePromptCursor: 'u1' });
+  assert.equal(conn.promptCursor, 'u1');
+  const messages = [
+    { id: 'u1', role: 'user', content: 'original goal' },
+    { id: 'a1', role: 'assistant', content: [{ type: 'tool-call', name: 'read_file', arguments: { path: 'a.txt' } }, { type: 'tool-result', text: 'tool output' }] },
+    { id: 'u2', role: 'user', content: 'a'.repeat(180) },
+    { id: 'u3', role: 'user', content: 'latest turn' },
+  ];
+  const resumed = prepareConversationPrompt(messages, conn);
+  assert.match(resumed.prompt[0].text, /latest turn/);
+  const result = prepareConversationPrompt(messages, {}, { maxContextChars: 180 });
+  const text = result.prompt[0].text;
+  assert.match(text, /Tool call: read_file/);
+  assert.match(text, /Tool result: tool output/);
+  assert.match(text, /earlier turns omitted/);
+  assert.match(text, /latest turn/);
+  assert.match(text, /original goal/);
+  assert.equal(result.nextCursor, 'u3');
+  const handoff = recentConversationHandoff({ snapshotEvents: () => messages.map((message) => ({ type: `${message.role}/message`, data: { message } })) });
+  assert.match(handoff, /^Parent conversation handoff:/);
+});
+
+test('syncModelWithOptions applies active catalog options before switching and model options after', async () => {
+  const calls = [];
+  const conn = {
+    configOptions: [{ id: 'catalog', type: 'select', options: [{ value: '500k' }] }],
+    syncOption: async (id, value) => calls.push(`option:${id}=${value}`),
+    syncModelAndEffort: async () => calls.push('model'),
+  };
+  await syncModelWithOptions(conn, 'grok-4.7', undefined, [
+    { id: 'catalog', value: '500k' },
+    { id: 'context', value: '1m' },
+  ]);
+  assert.deepEqual(calls, ['option:catalog=500k', 'model', 'option:context=1m']);
+});
+
+test('waitForFirstPrompt removes abort listener and leaves readiness unchecked after abort', async () => {
+  const conn = new AcpSessionConnection({ cwd: os.tmpdir(), agentConfig: { id: 'agy', name: 'Agy' } });
+  conn.wiring = { isAntigravity: true };
+  conn._agyPlan = { profileDirectory: os.tmpdir() };
+  conn._agyMcpReady = new Promise(() => {});
+  const signal = {
+    aborted: false,
+    addEventListener(_type, listener) { this.listener = listener; },
+    removeEventListener(_type, listener) { this.removed = listener === this.listener; },
+  };
+  const waiting = conn.waitForFirstPrompt(signal);
+  signal.aborted = true;
+  signal.listener();
+  await waiting;
+  assert.equal(signal.removed, true);
+  assert.notEqual(conn._agyMcpChecked, true);
 });
 
 test('P1-6 & P1-7(P2): ACP v2 state_update(idle) preserves promptResponse usage/stopReason; Antigravity question error settles pending tool', async () => {

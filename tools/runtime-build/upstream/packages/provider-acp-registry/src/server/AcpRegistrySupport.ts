@@ -234,7 +234,10 @@ export type AcpRegistryPlatformTarget =
 function resolveAcpRegistryPlatformTarget(
   platform: NodeJS.Platform,
   architecture: NodeJS.Architecture,
+  _linuxLibc?: "gnu" | "musl",
 ): AcpRegistryPlatformTarget | undefined {
+  // Linux libc is relevant only when selecting a Linux registry artifact.
+  // Windows and macOS must not force evaluation of HostProcess.LinuxLibc.
   const os =
     platform === "darwin"
       ? "darwin"

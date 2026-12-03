@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AgentAuthManager } from '../lib/agent-auth.js';
+import { AgentAuthManager, settingsFingerprint } from '../lib/agent-auth.js';
 import { probeAcpAgent } from '../lib/acp-probe.js';
 import { initAgentRuntime, runtimeBundle, configureRuntimeHost } from '../lib/agent-runtime.js';
 
@@ -22,6 +22,14 @@ async function until(check, message, timeoutMs = 6000) {
 function callsFor(agent) {
   return fs.readFileSync(agent.env.ACP_TEST_LOG, 'utf8').trim().split('\n').map(JSON.parse);
 }
+
+test('auth settings fingerprint includes the effective enabled state', () => {
+  const disabled = settingsFingerprint({ id: 'cursor', enabled: false }, 'cursor-agent');
+  const enabled = settingsFingerprint({ id: 'cursor', enabled: true }, 'cursor-agent');
+  const omitted = settingsFingerprint({ id: 'cursor' }, 'cursor-agent');
+  assert.notEqual(disabled, enabled);
+  assert.equal(enabled, omitted);
+});
 async function processesGone(calls) {
   const pids = [...new Set(calls.map(call => call.pid))];
   await until(() => pids.every(pid => {

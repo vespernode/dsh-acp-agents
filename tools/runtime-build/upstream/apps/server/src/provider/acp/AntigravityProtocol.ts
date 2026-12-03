@@ -315,6 +315,19 @@ export function normalizeAntigravityToolCall(toolCall: AcpToolCallState): AcpToo
   if (command !== undefined) data.command = command;
   if (cwd !== undefined) data.cwd = cwd;
   if (imagePath !== undefined) data.imagePath = imagePath;
+  if (kind === "edit") {
+    const failed = toolCall.status === "failed";
+    const content = (Array.isArray(data.content) ? data.content : []).filter(
+      (entry) =>
+        !failed ||
+        !(Predicate.isObject(entry) && Predicate.isObject(entry.patch) && entry.patch.format === "omitted"),
+    );
+    data.content = content.some((entry) => Predicate.isObject(entry) && entry.type === "diff")
+      ? content
+      : failed
+        ? content
+        : [...content, { type: "diff", patch: { format: "omitted" } }];
+  }
   if (kind === "execute") {
     data.item = {
       ...(Predicate.isObject(data.item) ? data.item : {}),

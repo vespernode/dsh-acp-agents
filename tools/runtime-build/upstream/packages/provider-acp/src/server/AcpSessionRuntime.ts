@@ -123,6 +123,9 @@ export interface AcpSessionRuntimeOptions {
   /** Authenticate before opening: Antigravity selects its credential source from the method. */
   readonly authenticateEagerly?: boolean;
   readonly mcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
+  /** HTTP servers accepted by dedicated first-party agents without advertising the transport. */
+  readonly httpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
+  readonly acceptsUnadvertisedHttpMcp?: boolean;
   readonly additionalDirectories?: ReadonlyArray<string>;
   readonly transformStdout?: EffectAcpClient.AcpClientOptions["transformStdout"];
   readonly transformSessionUpdate?: (
@@ -1089,6 +1092,7 @@ export interface AcpSessionRuntimeStartResult {
 
 export interface AcpSessionActivationOptions {
   readonly mcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
+  readonly httpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
   readonly acpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
 }
 
@@ -2109,7 +2113,13 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
     ) {
       return acpServers;
     }
-    return activationOptions?.mcpServers ?? options.mcpServers ?? [];
+    const configured = activationOptions?.mcpServers ?? options.mcpServers ?? [];
+    const http = activationOptions?.httpMcpServers ?? options.httpMcpServers ?? [];
+    const selected = [...configured, ...http];
+    return initializeResult.agentCapabilities?.mcpCapabilities?.http === true
+      || options.acceptsUnadvertisedHttpMcp === true
+      ? selected
+      : selected.filter((server) => !("type" in server) || server.type !== "http");
   };
 
   const startOnce = Effect.gen(function* () {

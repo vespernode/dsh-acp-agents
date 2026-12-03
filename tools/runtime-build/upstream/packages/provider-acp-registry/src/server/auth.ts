@@ -44,7 +44,10 @@ export const formatFailureDetail = (detail: string, cause?: unknown): string => 
       .replace(/((?:access_token|refresh_token|api_key|password|client_secret)["']?\s*[:=]\s*["']?)[^\s"'&,)]+/gi, "$1[redacted]")
       .replace(/(https?:\/\/[^\s?#]+)[?#][^\s]*/gi, "$1?[redacted]");
     if (message.length > MAX_ERROR_MESSAGE_LENGTH) {
-      message = `${message.slice(0, MAX_ERROR_MESSAGE_LENGTH).trimEnd()}…`;
+      let tail = message.slice(-(MAX_ERROR_MESSAGE_LENGTH - 1));
+      const firstCodeUnit = tail.charCodeAt(0);
+      if (firstCodeUnit >= 0xdc00 && firstCodeUnit <= 0xdfff) tail = tail.slice(1);
+      message = `…${tail.trimStart()}`;
     }
     if (message.length > 0) {
       const trimmed = detail.trimEnd();

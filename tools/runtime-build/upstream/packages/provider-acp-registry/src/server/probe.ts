@@ -337,11 +337,15 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
       const runtimeCoordinator = yield* Effect.serviceOption(
         AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator,
       );
+      const isCursor =
+        input.settings.agentId.toLowerCase() === "cursor" ||
+        /(?:^|[\\/])cursor(?:-agent)?(?:\.exe|\.cmd|\.bat)?$/iu.test(resolved.spawn.command);
       const runtimeContext = yield* Layer.build(
         AcpSessionRuntime.layer({
           spawn: resolved.spawn,
           cwd: input.cwd,
           clientCapabilities: {
+            ...(isCursor ? { _meta: { parameterizedModelPicker: true } } : {}),
             auth: { terminal: Option.isSome(pty) },
             elicitation: { url: {} },
             fs: { readTextFile: false, writeTextFile: false },

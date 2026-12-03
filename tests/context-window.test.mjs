@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BUILTIN_AGENT_PRESETS, normalizeAgentRecord } from '../lib/presets.js';
+import { BUILTIN_AGENT_PRESETS, inferBaseAgentId, normalizeAgentRecord, normalizeModelList } from '../lib/presets.js';
 
 // Regression: every built-in ACP agent must declare a contextWindow so the host
 // llm adapter can report it and compaction-basic can size the model. Without it,
@@ -30,6 +30,17 @@ test('normalizeAgentRecord carries the preset contextWindow and honors an explic
 test('normalizeAgentRecord without a preset and without an explicit value yields null', () => {
   const normalized = normalizeAgentRecord({ id: 'custom-x', command: 'foo' }, null);
   assert.equal(normalized.contextWindow, null);
+});
+
+test('Cursor agents infer their base and receive a safe context fallback', () => {
+  assert.equal(inferBaseAgentId({ id: 'cursor-account' }), 'cursor');
+  assert.equal(inferBaseAgentId({ registryAgentId: 'cursor', id: 'custom-account' }), 'cursor');
+  assert.equal(inferBaseAgentId({ command: 'cursor-agent.exe', id: 'custom-account' }), 'cursor');
+  assert.equal(normalizeAgentRecord({ id: 'cursor-account', command: 'cursor-agent' }, null).contextWindow, 200000);
+  assert.deepEqual(
+    normalizeModelList([{ id: 'cursor-model', options: [{ id: 'mode', type: 'select' }, { id: 'context', type: 'select' }] }])[0].options.map((option) => option.id),
+    ['context'],
+  );
 });
 
 test('normalizeAgentRecord preserves a valid per-agent turn idle timeout', () => {

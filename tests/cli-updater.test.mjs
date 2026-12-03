@@ -287,6 +287,20 @@ test('ACP Registry updater checks remote registry.json against installed version
     assert.equal(ids.includes('old-discovered'), false);
     assert.equal(ids.includes('user-custom-model'), true);
     assert.equal(ids.includes('gemini-4-neon'), true);
+
+    store.updateAgent('codex', {
+      models: [
+        { id: 'stale-codex', name: 'Stale Codex', discovered: true },
+        { id: 'custom-codex', name: 'Custom Codex' },
+      ],
+    });
+    catalogMgr.mergeDiscoveredModels('codex', [{ id: 'fresh-codex', name: 'Fresh Codex' }], {
+      replaceStaleDiscovered: true,
+    });
+    const codexIds = store.getAgentById('codex').models.map((m) => m.id);
+    assert.equal(codexIds.includes('stale-codex'), false);
+    assert.equal(codexIds.includes('custom-codex'), true);
+    assert.equal(codexIds.includes('fresh-codex'), true);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
