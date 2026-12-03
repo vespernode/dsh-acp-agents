@@ -476,6 +476,7 @@ test('AgentModelSelect retry preserves reasoningEffort on same-model effort fail
     [], // acpCatalog
     '', // query
     null, // highlightedIndex
+    null, // pinnedIndex
     false, // selectionFocus
     { seq: 1, text: 'failed', catalog: false }, // toast
     { selection: { provider: 'acp:codex', model: 'gpt-5', reasoningEffort: 'high' }, category: { id: 'acp:codex', isExternal: true, enabled: true } }, // failedAction
@@ -588,13 +589,14 @@ test('AgentModelSelect stages a model with reasoning efforts (keeps menu open to
       [], // 2: acpCatalog
       '', // 3: query
       highlightedIndex, // 4: highlightedIndex
-      false, // 5: selectionFocus
-      null, // 6: toast
-      null, // 7: failedAction
-      null, // 8: optionState
-      null, // 9: savingOption
-      null, // 10: menuPos
-      null, // 11: detailPane
+      null, // 5: pinnedIndex
+      false, // 6: selectionFocus
+      null, // 7: toast
+      null, // 8: failedAction
+      null, // 9: optionState
+      null, // 10: savingOption
+      null, // 11: menuPos
+      null, // 12: detailPane
     ];
     const mounted = mountClientBundle({ states });
     const selector = mounted.registered.get('conversation.input.model').component;
@@ -685,6 +687,57 @@ test('AgentModelSelect stages a model with reasoning efforts (keeps menu open to
   }
 });
 
+test('AgentModelSelect ignores a pinned index that no longer exists after catalog filtering', () => {
+  const states = [
+    true, // open
+    'builtin', // activeTab
+    [], // acpCatalog
+    '', // query
+    null, // highlightedIndex
+    99, // stale pinnedIndex
+    false, // selectionFocus
+    null, // toast
+    null, // failedAction
+    null, // optionState
+    null, // savingOption
+    null, // menuPos
+    null, // detailPane
+  ];
+  const mounted = mountClientBundle({ states });
+  const selector = mounted.registered.get('conversation.input.model').component;
+  const wrapped = selector({
+    sessionId: 's1',
+    available: true,
+    directory: {
+      subscribe: () => () => {},
+      getSnapshot: () => ({
+        status: 'ready',
+        current: { provider: 'builtin', model: 'first' },
+        groups: [{
+          id: 'builtin',
+          name: 'Builtin',
+          models: [{ id: 'first', name: 'First' }, { id: 'second', name: 'Second' }],
+        }],
+        failures: [],
+        pending: null,
+      }),
+    },
+    load: async () => {},
+    select: async () => ({ ok: true }),
+    rpc: async () => ({ agents: [] }),
+    openAgentSettings: () => true,
+    t: (key) => key,
+    renderHostOptions: () => [],
+  });
+  mounted.resetCursor();
+  const tree = expandTree(wrapped.type(wrapped.props));
+  const secondRow = collectNodes(tree).find(
+    (node) => node.props?.className === 'dsh-acp-ms-option' && JSON.stringify(node).includes('Second'),
+  );
+  assert.ok(secondRow, 'second model row must render');
+  assert.equal(typeof secondRow.props.onMouseMove, 'function', 'stale pin must not freeze hover preview');
+});
+
 test('shouldShowModelSubId suppresses slugified duplicate IDs in picker rows while keeping distinct aliases/ids', () => {
   assert.equal(shouldShowModelSubId('Gemini 4 Argon (High)', 'gemini-4-argon-high'), false);
   assert.equal(shouldShowModelSubId('Gemini 3.8 Flash (High)', 'gemini-3.8-flash-high'), false);
@@ -712,6 +765,7 @@ test('shouldShowModelSubId suppresses slugified duplicate IDs in picker rows whi
       },
     ],
     '',
+    null,
     null,
     false,
     null,
@@ -881,6 +935,38 @@ test('settings-config-cards renders password inputs for PASSWD/CREDENTIALS/crede
     MONKEY: 'text',
     HTTPS_PROXY: 'password',
     PUBLIC_PROXY: 'text',
+  });
+});
+
+test('AgentsSettingsSection reports an update failure that occurs during the checking phase', () => {
+  const agent = {
+    id: 'claude-code',
+    name: 'Claude Code',
+    enabled: true,
+    models: [],
+    account: {},
+    cliUpdate: { phase: 'checking' },
+  };
+  const catalog = { agents: [agent] };
+  const states = makeSettingsStates(catalog);
+  const effects = [];
+  const mounted = mountClientBundle({ states, effects });
+  const SettingsSection = mounted.registered.get('settings.section').component;
+  mounted.resetCursor();
+  SettingsSection({
+    rpc: async () => catalog,
+    t: (key, vars) => vars?.message === undefined ? key : `${key}:${vars.message}`,
+  });
+  const updatePhaseEffect = effects.find((effect) => effect.toString().includes('cli.updateFailed'));
+  assert.ok(updatePhaseEffect, 'settings must register the update phase watcher');
+
+  updatePhaseEffect();
+  agent.cliUpdate = { phase: 'failed', error: 'manifest unavailable' };
+  updatePhaseEffect();
+
+  assert.deepEqual(JSON.parse(JSON.stringify(states[4])), {
+    error: true,
+    text: 'cli.updateFailed:manifest unavailable',
   });
 });
 
@@ -1062,6 +1148,9 @@ test('renderModelOptionsStrip excludes dsh-acp-ms-session-options and isOptionCo
         ],
       },
     ],
+    '', // query
+    null, // highlightedIndex
+    null, // pinnedIndex
   ];
   const mountedPicker = mountClientBundle({ states });
   const selector = mountedPicker.registered.get('conversation.input.model').component;

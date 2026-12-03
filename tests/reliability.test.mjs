@@ -12,7 +12,13 @@ import { modelsFromConfigOptions } from '../lib/acp-config-options.js';
 import { probeAcpAgent } from '../lib/acp-probe.js';
 import { AgentAuthManager } from '../lib/agent-auth.js';
 import { agentRuntimeIdentity, initAgentRuntime, runtimeBundle, configureRuntimeHost } from '../lib/agent-runtime.js';
-import { buildAgentRuntimeEnv, normalizeModelList, saveAgentsConfig } from '../lib/presets.js';
+import {
+  buildAgentRuntimeEnv,
+  createAgentConfigStore,
+  normalizeModelList,
+  resolveSessionStoreFile,
+  saveAgentsConfig,
+} from '../lib/presets.js';
 import { createTaskStore } from '../lib/tasks.js';
 import { createWhaleIsleMcp } from '../lib/mcp-server.js';
 import { listDirectChildren, approvalPolicyOf } from '../lib/host-contract.js';
@@ -86,6 +92,96 @@ test('Agent-first picker uses the shared directory and ACP visibility is project
     await manager.handleRpc('agent/save', { id: 'new-agent', hiddenModels: ['new-visible'] });
     assert.deepEqual((await manager.adapter.listModels('acp:new-agent')).map(model => model.id), ['old-hidden']);
   } finally { await manager.dispose(); fs.rmSync(root, { recursive: true }); }
+});
+
+test('agent stores keep independent session generations and do not clear earlier stores', () => {
+  const root = temp();
+  const storeFile = path.join(root, 'agents.json');
+  try {
+    const first = createAgentConfigStore(storeFile);
+    first.updateSession('conversation-a::agent-a', {
+      sessionId: 'native-a',
+      cwd: root,
+    });
+
+    const second = createAgentConfigStore(storeFile);
+    assert.deepEqual(second.getSessions(), {});
+    assert.equal(first.getSessions()['conversation-a::agent-a'].sessionId, 'native-a');
+
+    first.updateSession('conversation-a::agent-a', { updatedAt: 42 });
+    assert.equal(first.getSessions()['conversation-a::agent-a'].updatedAt, 42);
+    assert.deepEqual(second.getSessions(), {});
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a missing resumed ACP session is discarded and retried once with a fresh session', async (t) => {
+  const root = temp();
+  const storeFile = path.join(root, 'agents.json');
+  saveAgentsConfig([{
+    id: 'resume-agent',
+    name: 'Resume Agent',
+    enabled: true,
+    command: process.execPath,
+    models: [{ id: 'default' }],
+  }], storeFile);
+  const host = {
+    id: 'resume-conversation',
+    options: { provider: 'acp:resume-agent' },
+    session: {
+      id: 'resume-conversation',
+      header: { cwd: root },
+      snapshotEvents: () => [],
+      append() {},
+    },
+  };
+  const manager = createAcpAgentsManager({ agents: { get: id => (id === host.id ? host : null) } }, { storeFile });
+  const attempts = [];
+  t.mock.method(AcpSessionConnection.prototype, 'ensureReady', async function () {
+    attempts.push(this.resumeSessionId);
+    if (this.resumeSessionId) {
+      throw new Error(
+        `Could not restore ACP session "${this.resumeSessionId}": Session not found. The saved session has been retained.`,
+      );
+    }
+    this.protocolVersion = 1;
+    this.acpSessionId = attempts.length === 1 ? 'native-old' : 'native-fresh';
+    this.api = {
+      getConfigOptions: async () => [],
+      setSessionModel: async () => {},
+      setMode: async () => {},
+    };
+  });
+  let beginPrompts = 0;
+  t.mock.method(AcpTurnExecution.prototype, 'beginPrompt', function () {
+    beginPrompts += 1;
+    this.complete({ stopReason: 'end_turn' });
+  });
+  const call = () => manager.adapter.stream({
+    provider: 'acp:resume-agent',
+    model: 'default',
+    sessionId: host.id,
+    signal: new AbortController().signal,
+    messages: [{ id: `u-${attempts.length}`, role: 'user', content: [{ type: 'text', text: 'hello' }] }],
+  });
+
+  try {
+    for await (const _chunk of call()) { /* establish native-old */ }
+    await manager.closeAllConnections();
+    for await (const _chunk of call()) { /* discard old id and establish native-fresh */ }
+
+    // Adapter startup and syncModelAndEffort each check readiness for a turn.
+    // Across two foreground turns, exactly one attempt uses the stale resumed id.
+    assert.deepEqual(attempts, [null, null, 'native-old', null, null]);
+    assert.equal(beginPrompts, 2, 'only the original prompts run; session recovery does not replay them');
+    const persisted = JSON.parse(fs.readFileSync(resolveSessionStoreFile(storeFile), 'utf8'));
+    const entry = Object.values(persisted.sessions)[0];
+    assert.equal(entry.sessionId, 'native-fresh');
+  } finally {
+    await manager.dispose();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('approval policies retain override, default and never semantics on both shipped host APIs', () => {
@@ -263,6 +359,7 @@ test('dynamic select, boolean, empty values and nonstandard reasoning IDs surviv
   const options = [
     { id: 'model', category: 'model', type: 'select', currentValue: 'm', options: [{ value: 'm', name: 'Model' }] },
     { id: 'budget', category: 'thought_level', type: 'select', name: 'Thinking', description: 'Agent budget', currentValue: 'max', options: [{ value: 'high', name: 'High' }, { value: 'max', name: 'Maximum' }] },
+    { id: 'context', category: 'model_config', type: 'select', name: 'Context', currentValue: '256k', options: [{ value: '128k', name: '128K' }, { value: '256k', name: '256K' }] },
     { id: 'fast', type: 'boolean', name: 'Fast', currentValue: true },
     { id: 'format', type: 'select', name: 'Format', currentValue: '', options: [{ value: '', name: 'Automatic' }, { value: 'json', name: 'JSON' }] },
   ];
@@ -270,6 +367,7 @@ test('dynamic select, boolean, empty values and nonstandard reasoning IDs surviv
   assert.equal(model.defaultEffort, 'max');
   assert.equal(model.options.find(option => option.id === 'budget').role, 'reasoning');
   assert.equal(model.options.find(option => option.id === 'budget').description, 'Agent budget');
+  assert.equal(model.options.find(option => option.id === 'context').category, 'model_config');
   assert.deepEqual(model.options.find(option => option.id === 'fast'), { id: 'fast', label: 'Fast', type: 'boolean', currentValue: true, name: 'Fast', category: undefined });
   assert.equal(normalizeModelList([model])[0].defaultEffort, 'max');
   const conn = new AcpSessionConnection({ agentConfig: {} });
@@ -277,7 +375,8 @@ test('dynamic select, boolean, empty values and nonstandard reasoning IDs surviv
   conn.api = { getConfigOptions: async () => options, setConfigOption: async (...args) => applied.push(args) };
   await conn.syncOption('fast', false);
   await conn.syncOption('format', '_t3/empty');
-  assert.deepEqual(applied, [['fast', false], ['format', '']]);
+  await conn.syncOption('context', '128k');
+  assert.deepEqual(applied, [['fast', false], ['format', ''], ['context', '128k']]);
   await assert.rejects(conn.syncOption('fast', 'false'), /not available/);
 });
 
@@ -658,6 +757,7 @@ test('extractToolCallOutputText surfaces MCP errors, structured failure messages
 
 test('ACP turn idle watchdog cancels a hung turn instead of waiting forever', async () => {
   let cancelled = false;
+  let closed = false;
   let failed = null;
   const connection = {
     agentConfig: { name: 'HungAgent', turnIdleTimeoutMs: 120 },
@@ -670,6 +770,7 @@ test('ACP turn idle watchdog cancels a hung turn instead of waiting forever', as
     protocolVersion: 1,
     onTurnFailed: (_turn, error) => { failed = error; },
     onActivity: () => {},
+    close: async () => { closed = true; },
   };
   const turn = new AcpTurnExecution({ connection, promptBlocks: [] });
   const promise = turn.beginPrompt();
@@ -679,8 +780,32 @@ test('ACP turn idle watchdog cancels a hung turn instead of waiting forever', as
   assert.equal(cancelled, true, 'watchdog must ask the remote agent to cancel');
   assert.ok(failed, 'watchdog must report the failure to the connection');
   assert.equal(failed.code, 'ACP_TURN_UNRESPONSIVE');
+  assert.equal(connection.workQuarantined, true, 'watchdog must quarantine late provider events');
+  assert.equal(closed, true, 'watchdog must close the unusable transport for restart');
   // The prompt promise itself never resolves here; do not await it.
   void promise.catch(() => {});
+});
+
+test('ACP foreground turns dispatch the prompt instead of waiting forever before output', async () => {
+  let promptCalled = false;
+  const connection = {
+    agentConfig: { name: 'DispatchAgent', turnIdleTimeoutMs: 10_000 },
+    api: {
+      makeDeferred: async () => ({ dispatched: true }),
+      prompt: async () => {
+        promptCalled = true;
+        return { stopReason: 'end_turn' };
+      },
+      cancel: async () => {},
+    },
+    protocolVersion: 1,
+    onActivity: () => {},
+    close: async () => {},
+  };
+  const turn = new AcpTurnExecution({ connection, promptBlocks: [{ type: 'text', text: 'hello' }] });
+  await turn.beginPrompt();
+  assert.equal(promptCalled, true, 'beginPrompt must call api.prompt');
+  assert.equal(turn.promptDone, true);
 });
 
 test('ACP turn idle watchdog does not fire while the turn keeps reporting activity', async () => {
@@ -705,4 +830,65 @@ test('ACP turn idle watchdog does not fire while the turn keeps reporting activi
   assert.equal(turn.promptDone, false, 'an active turn must not be cancelled by the watchdog');
   assert.equal(failed, null);
   turn.fail(new Error('test cleanup'));
+});
+
+test('ACP turn idle watchdog pauses while a native tool request remains pending', async () => {
+  let failed = null;
+  let closed = false;
+  const connection = {
+    agentConfig: { name: 'ToolAgent', turnIdleTimeoutMs: 120 },
+    api: {
+      makeDeferred: async () => ({}),
+      prompt: () => new Promise(() => {}),
+      cancel: () => Promise.resolve(),
+    },
+    protocolVersion: 1,
+    onTurnFailed: (_turn, error) => { failed = error; },
+    onActivity: () => {},
+    close: async () => { closed = true; },
+  };
+  const turn = new AcpTurnExecution({ connection, promptBlocks: [] });
+  turn.registerToolCall({
+    toolCallId: 'native-tool',
+    kind: 'execute',
+    title: 'Long native command',
+    status: 'in_progress',
+  });
+  void turn.beginPrompt();
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.equal(turn.promptDone, false, 'pending native work owns the inactivity window');
+  assert.equal(failed, null);
+  assert.equal(closed, false);
+  turn.fail(new Error('test cleanup'));
+});
+
+test('ACP turn idle watchdog gives a permanently silent native tool finite recovery time', async () => {
+  let failed = null;
+  let closed = false;
+  const connection = {
+    agentConfig: { name: 'StuckToolAgent', turnIdleTimeoutMs: 80 },
+    api: {
+      makeDeferred: async () => ({}),
+      prompt: () => new Promise(() => {}),
+      cancel: () => Promise.resolve(),
+    },
+    protocolVersion: 1,
+    onTurnFailed: (_turn, error) => { failed = error; },
+    onActivity: () => {},
+    close: async () => { closed = true; },
+  };
+  const turn = new AcpTurnExecution({ connection, promptBlocks: [] });
+  turn.registerToolCall({
+    toolCallId: 'stuck-tool',
+    kind: 'execute',
+    title: 'Stuck command',
+    status: 'in_progress',
+  });
+  void turn.beginPrompt();
+  await new Promise((resolve) => setTimeout(resolve, 650));
+  assert.equal(turn.promptDone, true);
+  assert.equal(failed?.code, 'ACP_TURN_UNRESPONSIVE');
+  assert.match(failed?.message || '', /native tool work/);
+  assert.equal(connection.workQuarantined, true);
+  assert.equal(closed, true);
 });

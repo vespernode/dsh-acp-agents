@@ -76,8 +76,9 @@ test('native menu options preserve dynamic boolean/select values and exclude rou
   { id: 'effort', type: 'select' }, { id: 'permissions', type: 'select' },
   { id: 'sandbox', type: 'select' }, { id: 'unknown', type: 'text' },
   { id: 'fast', type: 'boolean' }, { id: 'format', type: 'select' },
+  { id: 'context', type: 'select', category: 'model_config' },
  ];
- assert.deepEqual(Array.from(editableModelOptions({ options }), option => option.id), ['fast', 'format']);
+ assert.deepEqual(Array.from(editableModelOptions({ options }), option => option.id), ['fast', 'format', 'context']);
 });
 test('native options respect host lock, persisted false/empty values, and Escape ownership', async () => {
  const config = { key: 'acp:fixture/model', options: [

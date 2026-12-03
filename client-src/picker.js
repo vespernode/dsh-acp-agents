@@ -57,7 +57,7 @@ function usePickerEffects({ refs, state, actions, host }) {
   const { rootRef, menuRef, triggerRef, groupsRef, itemRefs, prevSessionIdRef, toastSeq } = refs;
   const { open, mounted, preview, effectiveActiveTab, detailPane, query } = state;
   const { previewCategory, previewModel, previewKey, editableOptions, activeModelIndex } = preview;
-  const { setToast, setFailedAction, setOpen, setOptionState, setMenuPos } = actions;
+  const { setToast, setFailedAction, setOpen, setPinnedIndex, setOptionState, setMenuPos } = actions;
   const { available, directory, sessionId, rpc, loadRef, refreshAcpCatalog } = host;
   const editableOptionsCount = editableOptions.length;
 
@@ -65,10 +65,11 @@ function usePickerEffects({ refs, state, actions, host }) {
     if (prevSessionIdRef.current !== sessionId) {
       prevSessionIdRef.current = sessionId;
       setOpen(false);
+      setPinnedIndex(null);
       setFailedAction(null);
       setToast(null);
     }
-  }, [sessionId]);
+  }, [sessionId, setPinnedIndex]);
 
   useEffect(() => {
     if (available) {
@@ -102,11 +103,12 @@ function usePickerEffects({ refs, state, actions, host }) {
       if (event.target instanceof Element && event.target.closest('[data-dsh-toast]') !== null) return;
       if (rootRef.current?.contains(event.target) === true) return;
       if (menuRef.current?.contains(event.target) === true) return;
+      setPinnedIndex(null);
       setOpen(false);
     };
     document.addEventListener('mousedown', closeOutside);
     return () => document.removeEventListener('mousedown', closeOutside);
-  }, [open]);
+  }, [open, setPinnedIndex]);
 
   useLayoutEffect(() => {
     if (menuRef.current && 'inert' in menuRef.current) {
@@ -267,7 +269,15 @@ function buildToastActions(toast, failedAction, reload, retryFailed) {
   return undefined;
 }
 
-function derivePickerPreview({ state, allChoices, filteredCategories, highlightedIndex, sessionId, optionState }) {
+function derivePickerPreview({
+  state,
+  allChoices,
+  filteredCategories,
+  highlightedIndex,
+  pinnedIndex,
+  sessionId,
+  optionState,
+}) {
   const visibleModels = filteredCategories.flatMap((cat) =>
     (cat.models || []).map((model) => {
       const selected = state?.current?.provider === cat.id && state?.current?.model === model.id;
@@ -280,8 +290,12 @@ function derivePickerPreview({ state, allChoices, filteredCategories, highlighte
   const currentVisibleIndex = visibleModels.findIndex(
     (m) => m.provider === state?.current?.provider && m.model === state?.current?.model,
   );
+  const validPinnedIndex =
+    Number.isInteger(pinnedIndex) && pinnedIndex >= 0 && pinnedIndex < visibleModels.length
+      ? pinnedIndex
+      : null;
   const activeModelIndex = Math.min(
-    highlightedIndex ?? Math.max(0, currentVisibleIndex),
+    validPinnedIndex ?? highlightedIndex ?? Math.max(0, currentVisibleIndex),
     Math.max(0, visibleModels.length - 1),
   );
   const candidate = visibleModels[activeModelIndex];
@@ -298,6 +312,7 @@ function derivePickerPreview({ state, allChoices, filteredCategories, highlighte
   const optionSelections = optionsReady ? optionState.selections : [];
   return {
     visibleModels,
+    pinnedIndex: validPinnedIndex,
     activeModelIndex,
     previewChoice,
     previewCategory,
@@ -326,6 +341,7 @@ function createPickerActions({ refs, state, actions, host }) {
     setDetailPane,
     setOpen,
     setQuery,
+    setPinnedIndex,
     setHighlightedIndex,
     setSelectionFocus,
     setActiveTab,
@@ -345,6 +361,7 @@ function createPickerActions({ refs, state, actions, host }) {
   const close = (restoreFocus = false) => {
     setOpen(false);
     setDetailPane(null);
+    setPinnedIndex(null);
     if (restoreFocus) {
       const focusTrigger = () => triggerRef.current?.focus();
       if (typeof queueMicrotask === 'function') queueMicrotask(focusTrigger);
@@ -359,6 +376,7 @@ function createPickerActions({ refs, state, actions, host }) {
     setSelectionFocus(false);
     triggerRef.current?.focus();
     setQuery('');
+    setPinnedIndex(null);
     setHighlightedIndex(null);
     setDetailPane(null);
     setActiveTab(filterTabs.some((tab) => tab.id === currentProviderId) ? currentProviderId : filterTabs[0]?.id ?? 'builtin');
@@ -398,6 +416,11 @@ function createPickerActions({ refs, state, actions, host }) {
     const sameModel = directoryState?.current?.provider === nextSel.provider && directoryState?.current?.model === nextSel.model;
     const sameEffort =
       nextSel.reasoningEffort === undefined || directoryState?.current?.reasoningEffort === nextSel.reasoningEffort;
+    if (opts.isPinned === true) {
+      setPinnedIndex(null);
+      submitSelection(nextSel, category);
+      return;
+    }
     // Mouse-clicking a model that exposes reasoning levels first *stages* it —
     // highlight it so its efforts fill the right panel and keep the menu open —
     // letting the user pick the reasoning level before the menu closes. Picking
@@ -405,6 +428,7 @@ function createPickerActions({ refs, state, actions, host }) {
     // without efforts, re-selecting the current model, and keyboard paths keep
     // the immediate submit-and-close behavior.
     if (opts.hasEfforts === true && !(sameModel && sameEffort) && typeof opts.idx === 'number') {
+      setPinnedIndex(opts.idx);
       setHighlightedIndex(opts.idx);
       return;
     }
@@ -515,6 +539,7 @@ export function AgentModelSelect(props) {
   const [acpCatalog, setAcpCatalog] = useState([]);
   const [query, setQuery] = useState('');
   const [highlightedIndex, setHighlightedIndex] = useState(null);
+  const [pinnedIndex, setPinnedIndex] = useState(null);
   const [selectionFocus, setSelectionFocus] = useState(false);
   const lastActionRef = useRef('load');
   const mountedRef = useRef(true);
@@ -588,8 +613,16 @@ export function AgentModelSelect(props) {
     [categories, effectiveActiveTab, query],
   );
   const preview = useMemo(
-    () => derivePickerPreview({ state, allChoices, filteredCategories, highlightedIndex, sessionId, optionState }),
-    [state, allChoices, filteredCategories, highlightedIndex, sessionId, optionState],
+    () => derivePickerPreview({
+      state,
+      allChoices,
+      filteredCategories,
+      highlightedIndex,
+      pinnedIndex,
+      sessionId,
+      optionState,
+    }),
+    [state, allChoices, filteredCategories, highlightedIndex, pinnedIndex, sessionId, optionState],
   );
 
   const { reasoning, effortLabel } = deriveReasoningState({
@@ -601,7 +634,7 @@ export function AgentModelSelect(props) {
     menuRef, groupsRef, itemRefs, prevSessionIdRef, loadRef,
   };
   const pickerSetters = {
-    setDetailPane, setOpen, setQuery, setHighlightedIndex, setSelectionFocus,
+    setDetailPane, setOpen, setQuery, setPinnedIndex, setHighlightedIndex, setSelectionFocus,
     setActiveTab, setToast, setFailedAction, setOptionState, setSavingOption, setMenuPos,
   };
 
@@ -666,6 +699,7 @@ export function AgentModelSelect(props) {
   };
   const exitDetail = () => {
     setDetailPane(null);
+    setPinnedIndex(null);
     const focusSearch = () => searchRef.current?.focus();
     if (typeof queueMicrotask === 'function') queueMicrotask(focusSearch);
     else setTimeout(focusSearch, 0);
@@ -679,7 +713,7 @@ export function AgentModelSelect(props) {
       onBlur: actions.onRootBlur,
       onKeyDown: (event) => handlePickerKeyDown(event, {
         open, close: actions.close, busy, visibleModels: preview.visibleModels, activeModelIndex: preview.activeModelIndex,
-        setHighlightedIndex, filterTabs, effectiveActiveTab, setActiveTab, chooseModel: actions.chooseModel,
+        setPinnedIndex, setHighlightedIndex, filterTabs, effectiveActiveTab, setActiveTab, chooseModel: actions.chooseModel,
         searchEl: searchRef.current, menuEl: menuRef.current, detailPane, exitDetail,
       }),
       onMouseDown: (event) => {
@@ -694,7 +728,8 @@ export function AgentModelSelect(props) {
       ? createPortal(
           renderPickerPopoverMenu({
             menuRef, id, menuPos, state, busy, motionState, open, filterTabs, effectiveActiveTab, setActiveTab,
-            setHighlightedIndex, searchRef, query, setQuery, groupsRef, filteredCategories, allChoices,
+            pinnedIndex, setPinnedIndex, setHighlightedIndex, searchRef, query, setQuery, groupsRef,
+            filteredCategories, allChoices,
             itemRefs, locked, close: actions.close, triggerRef, renderHostOptions, renderHostPane, detailPane,
             setDetailPane, exitDetail, computeEffortChoices, sessionId,
             ...preview, chooseModel: actions.chooseModel, chooseModelWithEffort: actions.chooseModelWithEffort,

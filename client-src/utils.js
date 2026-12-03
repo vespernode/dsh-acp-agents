@@ -1,5 +1,5 @@
 import {
-  FORBIDDEN_OPTION_KEY_RE,
+  isForbiddenModelOption,
   sanitizeId,
   deriveUniqueAgentId as sharedDeriveUniqueAgentId,
 } from '../lib/shared-patterns.js';
@@ -297,7 +297,7 @@ export function editableModelOptions(model) {
       && option.role !== 'reasoning'
       && !['thought_level', 'reasoning_effort'].includes(option.category)
       && !REASONING_OPTION_KEY_RE.test(keyText)
-      && !FORBIDDEN_OPTION_KEY_RE.test(keyText)
+      && !isForbiddenModelOption(option)
     );
   });
 }

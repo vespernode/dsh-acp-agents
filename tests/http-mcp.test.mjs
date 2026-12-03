@@ -8,7 +8,11 @@ import { apply } from '../lib/index.js';
 import { isLoopbackHostHeader } from '../lib/http-transport.js';
 import { saveAgentsConfig } from '../lib/presets.js';
 import { createWhaleIsleMcp } from '../lib/mcp-server.js';
-import { agentWiring, shouldUseAcpMcpTransport } from '../lib/acp-session-utils.js';
+import {
+  agentWiring,
+  clientCapabilitiesFor,
+  shouldUseAcpMcpTransport,
+} from '../lib/acp-session-utils.js';
 import { runtimeBundle } from '../lib/agent-runtime.js';
 import { allowDesktopConfirm } from './confirm-stub.mjs';
 
@@ -592,6 +596,29 @@ test('shouldUseAcpMcpTransport defaults Codex to stdio fallback while allowing o
   assert.equal(shouldUseAcpMcpTransport(codexByRegistry, { DSH_ACP_MCP_OVER_ACP: '1' }), true);
   assert.equal(shouldUseAcpMcpTransport(claude, {}), true);
   assert.equal(shouldUseAcpMcpTransport(claude, { DSH_ACP_MCP_OVER_ACP: '0' }), false);
+});
+
+test('Cursor advertises parameterized model selection without changing other agents', () => {
+  const cursorByRegistry = agentWiring({ registryAgentId: 'cursor' }, '');
+  const cursorByBase = agentWiring({ baseAgentId: 'cursor' }, '');
+  const cursorByCmd = agentWiring({}, 'C:/tools/cursor-agent.exe');
+
+  for (const wiring of [cursorByRegistry, cursorByBase, cursorByCmd]) {
+    assert.equal(wiring.isCursor, true);
+    assert.deepEqual(
+      clientCapabilitiesFor(wiring)._meta,
+      { parameterizedModelPicker: true },
+    );
+  }
+
+  const claude = clientCapabilitiesFor(agentWiring({ registryAgentId: 'claude-acp' }, ''));
+  assert.equal(claude._meta, undefined);
+
+  const copilot = clientCapabilitiesFor(
+    agentWiring({ registryAgentId: 'github-copilot-cli' }, ''),
+    { vendor: 'github' },
+  );
+  assert.deepEqual(copilot._meta, { vendor: 'github' });
 });
 
 test('AcpMcpOverAcpBridge supports both legacy stateful connectionId and ACP v1.10+ stateless serverId payloads', async () => {

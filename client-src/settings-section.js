@@ -249,7 +249,7 @@ function useSettingsEffects({ refs, state, actions, host, t }) {
     for (const agent of agents || []) {
       const nextPhase = agent?.cliUpdate?.phase || 'idle';
       const oldPhase = prev.get(agent.id);
-      if (oldPhase && ['downloading', 'installing', 'verifying'].includes(oldPhase)) {
+      if (oldPhase && ['checking', 'downloading', 'installing', 'verifying'].includes(oldPhase)) {
         if (nextPhase === 'succeeded') {
           setBanner({ error: false, text: t('cli.updateDone', { name: agent.name, version: agent.cliUpdate?.currentVersion || 'latest' }) });
         } else if (nextPhase === 'failed') {

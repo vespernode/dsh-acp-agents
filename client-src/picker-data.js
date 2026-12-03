@@ -400,7 +400,13 @@ function handleTabHorizontalKey(event, tabBtn, effortBtn, menuEl, searchEl) {
   }
 }
 
-function cycleProviderTab(event, { filterTabs, effectiveActiveTab, setActiveTab, setHighlightedIndex }) {
+function cycleProviderTab(event, {
+  filterTabs,
+  effectiveActiveTab,
+  setActiveTab,
+  setPinnedIndex,
+  setHighlightedIndex,
+}) {
   event.preventDefault();
   if (filterTabs.length <= 1) return;
   const idx = Math.max(0, filterTabs.findIndex((tab) => tab.id === effectiveActiveTab));
@@ -408,6 +414,7 @@ function cycleProviderTab(event, { filterTabs, effectiveActiveTab, setActiveTab,
   const next = filterTabs[(idx + dir + filterTabs.length) % filterTabs.length];
   if (next) {
     setActiveTab(next.id);
+    setPinnedIndex?.(null);
     setHighlightedIndex(0);
   }
 }

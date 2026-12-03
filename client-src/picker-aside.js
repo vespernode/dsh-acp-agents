@@ -61,6 +61,7 @@ function renderPickerModelRow({
   current,
   pending,
   activeModelIndex,
+  pinnedIndex,
   busy,
   itemRefs,
   setHighlightedIndex,
@@ -88,7 +89,10 @@ function renderPickerModelRow({
       'data-active': idx === activeModelIndex ? 'true' : undefined,
       'data-selected': selected ? 'true' : undefined,
       'data-has-efforts': rowEfforts.length > 0 ? 'true' : undefined,
-      onMouseMove: busy || idx === activeModelIndex ? undefined : () => setHighlightedIndex(idx),
+      onMouseMove:
+        busy || pinnedIndex !== null || idx === activeModelIndex
+          ? undefined
+          : () => setHighlightedIndex(idx),
     },
     h(
       'button',
@@ -105,7 +109,11 @@ function renderPickerModelRow({
         className: 'dsh-acp-ms-option-main',
         title: shouldShowModelSubId(parsed.full, model.id) ? `${parsed.full} (${model.id})` : parsed.full,
         onFocus: () => setHighlightedIndex(idx),
-        onClick: () => void chooseModel(selection, cat, { hasEfforts: rowEfforts.length > 0, idx }),
+        onClick: () => void chooseModel(selection, cat, {
+          hasEfforts: rowEfforts.length > 0,
+          idx,
+          isPinned: pinnedIndex === idx,
+        }),
       },
       h(
         'span',
@@ -154,6 +162,7 @@ function renderPickerCategoryGroup({
   id,
   state,
   activeModelIndex,
+  pinnedIndex,
   busy,
   itemRefs,
   setHighlightedIndex,
@@ -212,6 +221,7 @@ function renderPickerCategoryGroup({
         current: state?.current,
         pending: state?.pending,
         activeModelIndex,
+        pinnedIndex,
         busy,
         itemRefs,
         setHighlightedIndex,
@@ -259,9 +269,18 @@ export function renderModelOptionsStrip({
   );
 }
 
-function renderProviderSidebar({ filterTabs, effectiveActiveTab, setActiveTab, setHighlightedIndex, searchRef, t }) {
+function renderProviderSidebar({
+  filterTabs,
+  effectiveActiveTab,
+  setActiveTab,
+  setPinnedIndex,
+  setHighlightedIndex,
+  searchRef,
+  t,
+}) {
   const switchTab = (tabId) => {
     setActiveTab(tabId);
+    setPinnedIndex?.(null);
     setHighlightedIndex(0);
     searchRef.current?.focus();
   };
@@ -341,7 +360,6 @@ function renderRightEffortAndOptionsPane({
   chooseModelWithEffort,
   t,
 }) {
-  if (previewEfforts.length === 0 && editableOptions.length === 0) return null;
   const parsed = previewModel ? parseModelDisplay(previewModel.name, previewModel.id) : { title: '' };
   const isCurrentModel =
     previewCategory && previewModel && state?.current?.provider === previewCategory.id && state?.current?.model === previewModel.id;
@@ -356,6 +374,12 @@ function renderRightEffortAndOptionsPane({
       'data-model-picker-effort': 'true',
       className: 'dsh-acp-ms-effort-pane scrollable',
     },
+    previewEfforts.length === 0 && editableOptions.length === 0
+      ? [
+          h('div', { key: 'head', className: 'dsh-acp-ms-side-head' }, t('picker.optionsTitle')),
+          h('div', { key: 'empty', className: 'dsh-acp-ms-option-note' }, t('picker.noEffort')),
+        ]
+      : null,
     previewEfforts.length > 0
       ? [
           h('div', { key: 'head', className: 'dsh-acp-ms-side-head' }, t('menu.effort')),
@@ -452,6 +476,7 @@ export function renderPickerPopoverMenu(props) {
     filterTabs,
     effectiveActiveTab,
     setActiveTab,
+    setPinnedIndex,
     setHighlightedIndex,
     searchRef,
     query,
@@ -517,6 +542,7 @@ export function renderPickerPopoverMenu(props) {
               filterTabs,
               effectiveActiveTab,
               setActiveTab,
+              setPinnedIndex,
               setHighlightedIndex,
               searchRef,
               t,
@@ -539,6 +565,7 @@ export function renderPickerPopoverMenu(props) {
                   value: query,
                   readOnly: busy,
                   onChange: (e) => {
+                    setPinnedIndex?.(null);
                     setQuery(e.target.value);
                     setHighlightedIndex(0);
                   },
@@ -552,6 +579,7 @@ export function renderPickerPopoverMenu(props) {
                         'aria-label': t('search.clear'),
                         disabled: busy,
                         onClick: () => {
+                          setPinnedIndex?.(null);
                           setQuery('');
                           setHighlightedIndex(0);
                           searchRef.current?.focus();

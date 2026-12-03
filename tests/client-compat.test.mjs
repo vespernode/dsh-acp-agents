@@ -263,18 +263,31 @@ test('Agent picker renders per-model side effort options, auto-closes on selecti
     hy4Efforts[1].props.onClick({ stopPropagation() {} });
     assert.deepEqual({ ...submitted[0] }, { provider: 'acp:buddy', model: 'hy4', reasoningEffort: 'on' });
 
-    // Clicking Hy4 row submits model selection AND auto-closes
+    // The first row click stages Hy4 so its effort pane stays open.
     const hy4RowBtn = all(rows[0]).find(node => node.props?.role === 'menuitemradio' && node.props.title === 'Hy4');
     await hy4RowBtn.props.onClick();
-    assert.equal(submitted[1].provider, 'acp:buddy');
+    assert.equal(submitted.length, 1, 'staging a model must not submit it');
 
-    // Selecting Fixed highlights a model without efforts or editable options (no side effort pane)
+    // With Hy4 pinned, a second click submits the provider-default effort.
+    const pinnedTree = fixture.render(wrapped.type, props, [true, 'acp:buddy', catalog, '', 0, 0]);
+    const pinnedRowBtn = all(pinnedTree)
+      .find(node => node.props?.role === 'menuitemradio' && node.props.title === 'Hy4');
+    assert.ok(pinnedRowBtn);
+    await pinnedRowBtn.props.onClick();
+    assert.deepEqual({ ...submitted[1] }, { provider: 'acp:buddy', model: 'hy4' });
+
+    // Models without efforts/options retain the fixed-width side pane and show
+    // explanatory copy instead of collapsing the center column.
     const fixed = fixture.render(wrapped.type, props, [true, 'acp:buddy', catalog, '', 1]);
-    assert.equal(all(fixed).some(node => node.props?.['data-model-picker-effort'] === 'true'), false);
+    const fixedPane = all(fixed).find(node => node.props?.['data-model-picker-effort'] === 'true');
+    assert.ok(fixedPane);
+    const noEffortNote = all(fixed).find(node => node.props?.className === 'dsh-acp-ms-option-note');
+    assert.ok(noEffortNote);
+    assert.ok(noEffortNote.children.includes('picker.noEffort'));
     assert.equal(all(fixed).some(node => node.type === 'input'), false);
 
     // Detail pane state renders via renderHostPane
-    const detail = fixture.render(wrapped.type, props, [true, 'acp:buddy', catalog, '', null, false, null, null, null, null, null, { key: 'agent-team', title: 'Agent Teams' }]);
+    const detail = fixture.render(wrapped.type, props, [true, 'acp:buddy', catalog, '', null, null, false, null, null, null, null, null, { key: 'agent-team', title: 'Agent Teams' }]);
     assert.ok(all(detail).some(node => node.type === 'HostDetailPane' && node.props.key === 'agent-team'));
   } finally { await app.ctx.fiber.dispose(); }
 });

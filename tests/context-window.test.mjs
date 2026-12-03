@@ -31,3 +31,21 @@ test('normalizeAgentRecord without a preset and without an explicit value yields
   const normalized = normalizeAgentRecord({ id: 'custom-x', command: 'foo' }, null);
   assert.equal(normalized.contextWindow, null);
 });
+
+test('normalizeAgentRecord preserves a valid per-agent turn idle timeout', () => {
+  const normalized = normalizeAgentRecord({
+    id: 'custom-timeout',
+    command: 'foo',
+    turnIdleTimeoutMs: 900_000.9,
+  }, null);
+  assert.equal(normalized.turnIdleTimeoutMs, 900_000);
+
+  for (const invalid of [0, -1, Number.NaN, 2_147_483_648]) {
+    const record = normalizeAgentRecord({
+      id: 'custom-timeout',
+      command: 'foo',
+      turnIdleTimeoutMs: invalid,
+    }, null);
+    assert.equal(record.turnIdleTimeoutMs, null);
+  }
+});
