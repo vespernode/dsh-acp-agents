@@ -8,7 +8,7 @@ import { saveAgentPatch } from '../client-src/settings-actions.js';
 import { createAcpAgentsManager } from '../lib/index.js';
 import { AcpSessionConnection } from '../lib/acp-session.js';
 import { AcpTurnExecution, extractToolCallOutputText } from '../lib/acp-turn.js';
-import { modelsFromConfigOptions, parseModelVariant } from '../lib/acp-config-options.js';
+import { isRecoverableAcpHandshakeError, modelsFromConfigOptions, parseModelVariant, syncModelWithOptions } from '../lib/acp-config-options.js';
 import { extractModelsFromProbe } from '../lib/catalog-models.js';
 import { probeAcpAgent } from '../lib/acp-probe.js';
 import { AgentAuthManager } from '../lib/agent-auth.js';
@@ -23,6 +23,7 @@ import {
 import { createTaskStore } from '../lib/tasks.js';
 import { createWhaleIsleMcp } from '../lib/mcp-server.js';
 import { listDirectChildren, approvalPolicyOf } from '../lib/host-contract.js';
+import { confirmDelegationAction } from '../lib/delegation-runner.js';
 
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'acp-reliability-'));
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -35,6 +36,151 @@ after(async () => {
   await runtimeBundle().disposeAgentRuntime();
   if (previousHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = previousHome;
   fs.rmSync(suiteHome, { recursive: true });
+});
+
+test('model handshake refreshes settings and reapplies values reset by a model change', async () => {
+  const conn = new AcpSessionConnection({ agentConfig: { name: 'Generic ACP' } });
+  conn.ensureReady = async () => {};
+  let model = 'old';
+  let format = 'text';
+  const writes = [];
+  conn.api = {
+    getConfigOptions: async () => [
+      { type: 'select', id: 'model', category: 'model', currentValue: model, options: [{ value: 'old' }, { value: 'new' }] },
+      { type: 'select', id: 'format', currentValue: format, options: [{ value: 'text' }, { value: 'json' }] },
+    ],
+    setConfigOption: async (id, value) => {
+      writes.push([id, value]);
+      if (id === 'model') { model = value; format = 'text'; }
+      else format = value;
+    },
+  };
+  conn.configOptions = [];
+  await syncModelWithOptions(conn, 'new', undefined, [{ id: 'format', value: 'json' }]);
+  assert.deepEqual(writes, [['format', 'json'], ['model', 'new'], ['format', 'json']]);
+  await syncModelWithOptions(conn, 'new', undefined, [{ id: 'format', value: 'json' }]);
+  assert.equal(writes.length, 3);
+});
+
+test('model handshake skips the pre-switch catalog read when no options are configured', async () => {
+  let reads = 0;
+  const conn = {
+    configOptions: [],
+    api: { getConfigOptions: async () => { reads += 1; return []; } },
+    syncModelAndEffort: async () => {},
+  };
+  await syncModelWithOptions(conn, 'model', undefined, []);
+  assert.equal(reads, 0);
+});
+
+test('model handshake falls back to older model RPCs only when the method is unavailable', async () => {
+  const conn = new AcpSessionConnection({ agentConfig: { name: 'Generic ACP' } });
+  conn.ensureReady = async () => {};
+  const calls = [];
+  const unavailable = () => Promise.reject(Object.assign(new Error('method missing'), { code: -32601 }));
+  conn.api = {
+    getConfigOptions: async () => [{ type: 'select', id: 'model', category: 'model', options: [{ value: 'new' }] }],
+    setConfigOption: unavailable,
+    setSessionModel: unavailable,
+    setModel: async value => calls.push(value),
+  };
+  await conn.syncModelAndEffort('new');
+  assert.deepEqual(calls, ['new']);
+  conn.currentModel = undefined;
+  conn.api.setConfigOption = async () => { throw new Error('permission denied'); };
+  await assert.rejects(conn.syncModelAndEffort('new'), /permission denied/);
+  assert.deepEqual(calls, ['new']);
+});
+
+test('configuration handshake retries once when a rejected value remains valid in a changed catalog', async () => {
+  const conn = new AcpSessionConnection({ agentConfig: { name: 'Generic ACP' } });
+  let revision = 0;
+  let writes = 0;
+  conn.api = {
+    getConfigOptions: async () => [{ type: 'select', id: 'format', currentValue: revision ? 'text' : 'old', options: [{ value: 'text' }, { value: 'json' }] }],
+    setConfigOption: async () => {
+      writes += 1;
+      if (writes === 1) { revision = 1; throw Object.assign(new Error('stale settings'), { code: -32602 }); }
+    },
+  };
+  await conn.syncOption('format', 'json');
+  assert.equal(writes, 2);
+  writes = 0;
+  await assert.rejects(conn.syncOption('format', 'json'), /stale settings/);
+  assert.equal(writes, 1);
+});
+
+test('only repeated stale catalog handshake errors are classified for connection recovery', async () => {
+  const conn = new AcpSessionConnection({ agentConfig: { name: 'Generic ACP' } });
+  let revision = 0;
+  conn.api = {
+    getConfigOptions: async () => [{ type: 'select', id: 'format', currentValue: revision ? 'text' : 'old', options: [{ value: 'text' }, { value: 'json' }] }],
+    setConfigOption: async () => { revision = 1; throw Object.assign(new Error('stale settings'), { code: -32602 }); },
+  };
+  await assert.rejects(conn.syncOption('format', 'json'), error => {
+    assert.equal(isRecoverableAcpHandshakeError(error), true);
+    assert.equal(error.cause.code, -32602);
+    return true;
+  });
+  assert.equal(isRecoverableAcpHandshakeError(Object.assign(new Error('model unavailable'), { code: -32602 })), false);
+  assert.equal(isRecoverableAcpHandshakeError(Object.assign(new Error('timeout'), { code: 'ACP_RPC_TIMEOUT' })), false);
+  assert.equal(isRecoverableAcpHandshakeError(Object.assign(new Error('aborted'), { name: 'AbortError' })), false);
+});
+
+test('empty model catalogs are classified for connection recovery instead of account unavailability', async () => {
+  const conn = new AcpSessionConnection({ agentConfig: { name: 'Antigravity' } });
+  conn.ensureReady = async () => {};
+  conn.wiring = { isAntigravity: true };
+  conn.api = { getConfigOptions: async () => [{ type: 'select', id: 'model', category: 'model', options: [] }] };
+  await assert.rejects(conn.syncModelAndEffort('flash'), (error) => {
+    assert.equal(error.code, 'ACP_EMPTY_MODEL_CATALOG');
+    assert.doesNotMatch(error.message, /unavailable for this Google account/i);
+    return true;
+  });
+});
+
+test('final usage keeps cumulative cache buckets without inflated context pressure', () => {
+  const withoutContext = new AcpTurnExecution({ connection: {} });
+  withoutContext.usage = {
+    inputTokens: 1000,
+    outputTokens: 20,
+    totalTokens: 1020,
+    cacheReadTokens: 3000,
+    cacheWriteTokens: 200,
+  };
+  assert.deepEqual(withoutContext.takeUsageForStep({ final: true }), {
+    inputTokens: 1000,
+    outputTokens: 20,
+    totalTokens: 1020,
+    cacheReadTokens: 3000,
+    cacheWriteTokens: 200,
+  });
+
+  const withContext = new AcpTurnExecution({ connection: {} });
+  withContext.contextUsage = { usedTokens: 800, maxTokens: 2000 };
+  withContext.usage = {
+    inputTokens: 500,
+    outputTokens: 20,
+    totalTokens: 820,
+    cacheReadTokens: 300,
+  };
+  const final = withContext.takeUsageForStep({ final: true });
+  assert.equal(final.inputTokens + final.cacheReadTokens, 800, 'final prompt side equals live context occupancy');
+  assert.equal(final.cacheReadTokens, 300, 'cache buckets remain in the cumulative usage');
+  assert.equal(final.totalTokens, 820);
+});
+
+test('context occupancy remains distinct from turn usage and ignores malformed updates', () => {
+  const turn = new AcpTurnExecution({ connection: {} });
+  turn.handleEvent({ _tag: 'UsageUpdated', usage: { usedTokens: 500, maxTokens: 2000 } });
+  turn.handleEvent({ _tag: 'UsageUpdated', usage: { usedTokens: 30 }, rawPayload: { update: { sessionUpdate: 'state_update' } } });
+  turn.handleEvent({ _tag: 'UsageUpdated', usage: { usedTokens: 'invalid' } });
+  assert.deepEqual(turn.contextUsage, { usedTokens: 500, maxTokens: 2000 });
+  turn.handleEvent({ _tag: 'UsageUpdated', usage: { usedTokens: 600 } });
+  assert.deepEqual(turn.contextUsage, { usedTokens: 600, maxTokens: 2000 });
+  turn.complete({ stopReason: 'end_turn', usage: { inputTokens: 10, outputTokens: 5, cachedReadTokens: 20 } });
+  assert.equal(turn.usage.totalTokens, 35);
+  assert.equal(turn.contextUsage.usedTokens, 600);
 });
 
 test('unfinished native tools do not obstruct later text or settled tools; receipts retain nested failures', async () => {
@@ -187,12 +333,39 @@ test('a missing resumed ACP session is discarded and retried once with a fresh s
 
 test('approval policies retain override, default and never semantics on both shipped host APIs', () => {
   const session = {};
+  assert.equal(approvalPolicyOf({ effectivePolicy: value => { assert.equal(value, session); return 'ask'; } }, session), 'ask');
+  assert.equal(approvalPolicyOf({ effectivePolicy: () => { throw new Error('unreadable'); }, policyOf: () => 'never' }, session), 'ask');
   assert.equal(approvalPolicyOf({ policyOf: value => { assert.equal(value, session); return 'never'; } }, session), 'never');
   assert.equal(approvalPolicyOf({ overrideOf: () => 'never', config: { policy: 'ask' } }, session), 'never');
   assert.equal(approvalPolicyOf({ overrideOf: () => 'ask', config: { policy: 'never' } }, session), 'ask');
   assert.equal(approvalPolicyOf({ overrideOf: () => undefined, config: { policy: 'never' } }, session), 'never');
   assert.equal(approvalPolicyOf({ overrideOf: () => undefined, config: {} }, session), 'ask');
   assert.equal(approvalPolicyOf(undefined, session), 'never');
+});
+
+test('delegation approval accepts both one-shot and always-allow outcomes', async () => {
+  const parent = { id: 'parent', session: {} };
+  const request = { tool: 'acp_delegate', summary: 'delegate', details: 'details' };
+  for (const outcome of ['allowed-once', 'allowed-always', true]) {
+    assert.equal(await confirmDelegationAction({
+      ctx: {
+        approval: { request: async () => outcome },
+        sandboxPolicy: { resolve: () => ({ mode: 'workspace-write' }) },
+      },
+      parent,
+      signal: new AbortController().signal,
+      request,
+    }), true);
+  }
+  assert.equal(await confirmDelegationAction({
+    ctx: {
+      approval: { request: async () => 'rejected' },
+      sandboxPolicy: { resolve: () => ({ mode: 'workspace-write' }) },
+    },
+    parent,
+    signal: new AbortController().signal,
+    request,
+  }), false);
 });
 
 test('provider terminal error, cancellation and token limit keep their distinct meanings', async () => {
@@ -608,6 +781,109 @@ test('syncRuntimeMode maps full-access to Codex agent-full-access and Claude byp
   claudeConn.api = { setMode: async (m) => { claudeModes.push(m); } };
   await claudeConn.syncRuntimeMode('default');
   assert.deepEqual(claudeModes, ['bypassPermissions']);
+});
+
+test('foreground handshake reconnects once after a classified stale catalog failure', async (t) => {
+  const root = temp(), storeFile = path.join(root, 'agents.json');
+  saveAgentsConfig([{ id: 'generic', enabled: true, command: process.execPath, models: [{ id: 'new' }] }], storeFile);
+  const host = { id: 'handshake-recovery', options: { provider: 'acp:generic' }, session: { header: { cwd: root }, snapshotEvents: () => [], append() {} } };
+  const manager = createAcpAgentsManager({ agents: { get: () => host } }, { storeFile });
+  let connections = 0;
+  let prompts = 0;
+  t.mock.method(AcpSessionConnection.prototype, 'ensureReady', async function () {
+    if (this.api) return;
+    connections += 1;
+    const connectionNumber = connections;
+    let revision = 0;
+    let currentModel = 'old';
+    this.api = {
+      getConfigOptions: async () => [{ id: 'model', category: 'model', type: 'select', currentValue: currentModel, name: String(revision), options: [{ value: 'old' }, { value: 'new' }] }],
+      setConfigOption: async (_id, value) => {
+        if (connectionNumber === 1) { revision = 1; throw Object.assign(new Error('stale settings'), { code: -32602 }); }
+        currentModel = value;
+      },
+    };
+  });
+  t.mock.method(AcpTurnExecution.prototype, 'beginPrompt', function () {
+    prompts += 1;
+    this.complete({ stopReason: 'end_turn' });
+  });
+  try {
+    const chunks = [];
+    for await (const chunk of manager.adapter.stream({
+      provider: 'acp:generic', model: 'new', sessionId: host.id,
+      messages: [{ id: 'u1', role: 'user', content: [{ type: 'text', text: 'hello' }] }],
+    })) chunks.push(chunk);
+    assert.equal(chunks.at(-1).reason.kind, 'stop');
+    assert.equal(connections, 2);
+    assert.equal(prompts, 1);
+  } finally { await manager.dispose(); fs.rmSync(root, { recursive: true }); }
+});
+
+test('ACP prompt usage is split across tool-call steps and the final reply', async (t) => {
+  const root = temp(), storeFile = path.join(root, 'agents.json');
+  saveAgentsConfig([{ id: 'codex', enabled: true, command: process.execPath, models: [{ id: 'default' }] }], storeFile);
+  const host = { id: 'usage-steps', options: { provider: 'acp:codex' }, session: { header: { cwd: root }, snapshotEvents: () => [], append() {} } };
+  const manager = createAcpAgentsManager({ agents: { get: () => host } }, { storeFile });
+  t.mock.method(AcpSessionConnection.prototype, 'ensureReady', async function () {
+    this.api = { getConfigOptions: async () => [], setSessionModel: async () => {} };
+  });
+  t.mock.method(AcpTurnExecution.prototype, 'beginPrompt', function () {
+    // Each internal model request reports its prompt-side context before the
+    // tool call it produced; the cumulative prompt usage arrives at the end.
+    this.handleEvent({ _tag: 'UsageUpdated', usage: { usedTokens: 500, maxTokens: 2000 } });
+    this.registerToolCall({ toolCallId: 'first', kind: 'read', status: 'completed' });
+    setTimeout(() => {
+      this.handleEvent({ _tag: 'UsageUpdated', usage: { usedTokens: 700, maxTokens: 2000 } });
+      this.registerToolCall({ toolCallId: 'second', kind: 'read', status: 'completed' });
+      setTimeout(() => {
+        this.handleEvent({ _tag: 'UsageUpdated', usage: { usedTokens: 800, maxTokens: 2000 } });
+        this.complete({ stopReason: 'end_turn', usage: { inputTokens: 2000, outputTokens: 40, totalTokens: 2040 } });
+      }, 5);
+    }, 5);
+  });
+  try {
+    const call = () => manager.adapter.stream({
+      provider: 'acp:codex', model: 'default', sessionId: host.id,
+      messages: [{ id: 'u1', role: 'user', content: [{ type: 'text', text: 'hello' }] }],
+    });
+    const steps = [];
+    for (let step = 0; step < 3; step += 1) {
+      const chunks = [];
+      for await (const chunk of call()) chunks.push(chunk);
+      steps.push(chunks);
+    }
+    assert.deepEqual(steps.map(chunks => chunks.at(-1).reason.kind), ['tool-calls', 'tool-calls', 'stop']);
+    const usages = steps.map(chunks => chunks.find(chunk => chunk.type === 'usage')?.usage);
+    assert.deepEqual(usages.map(usage => usage?.inputTokens), [500, 700, 800]);
+    assert.equal(usages.reduce((total, usage) => total + (usage?.totalTokens || 0), 0), 2040, 'all steps sum to the cumulative usage');
+    assert.equal(usages.at(-1).outputTokens, 40);
+  } finally { await manager.dispose(); fs.rmSync(root, { recursive: true }); }
+});
+
+test('single-step ACP prompt reports context pressure and cumulative usage once', async (t) => {
+  const root = temp(), storeFile = path.join(root, 'agents.json');
+  saveAgentsConfig([{ id: 'codex', enabled: true, command: process.execPath, models: [{ id: 'default' }] }], storeFile);
+  const host = { id: 'usage-single', options: { provider: 'acp:codex' }, session: { header: { cwd: root }, snapshotEvents: () => [], append() {} } };
+  const manager = createAcpAgentsManager({ agents: { get: () => host } }, { storeFile });
+  t.mock.method(AcpSessionConnection.prototype, 'ensureReady', async function () {
+    this.api = { getConfigOptions: async () => [], setSessionModel: async () => {} };
+  });
+  t.mock.method(AcpTurnExecution.prototype, 'beginPrompt', function () {
+    this.handleEvent({ _tag: 'ContentDelta', text: 'done' });
+    this.handleEvent({ _tag: 'UsageUpdated', usage: { usedTokens: 800, maxTokens: 2000 } });
+    this.complete({ stopReason: 'end_turn', usage: { inputTokens: 800, outputTokens: 20, totalTokens: 820 } });
+  });
+  try {
+    const chunks = [];
+    for await (const chunk of manager.adapter.stream({
+      provider: 'acp:codex', model: 'default', sessionId: host.id,
+      messages: [{ id: 'u1', role: 'user', content: [{ type: 'text', text: 'hello' }] }],
+    })) chunks.push(chunk);
+    const usages = chunks.filter(chunk => chunk.type === 'usage').map(chunk => chunk.usage);
+    assert.deepEqual(usages, [{ inputTokens: 800, outputTokens: 20, totalTokens: 820 }]);
+    assert.equal(chunks.at(-1).reason.kind, 'stop');
+  } finally { await manager.dispose(); fs.rmSync(root, { recursive: true }); }
 });
 
 test('mid-turn model switch does not deadlock an active prompt and syncModelAndEffort honors AbortSignal', async (t) => {

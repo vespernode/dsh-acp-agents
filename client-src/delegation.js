@@ -10,6 +10,38 @@ import { ACP_REGISTRY_ICON_BASE, ADD_PROVIDER_CARDS, resolveProviderIconKey, saf
 
 const WAITING_INTERACTION_KINDS = new Set(['approval', 'question']);
 
+export const contextHandoffDefinition = {
+  kind: 'acp-context-handoff',
+  target: 'chat',
+  match(event) {
+    return event.type === 'acp-context-handoff' ? { id: String(event.seq), role: 'start' } : null;
+  },
+  start: (_context, match) => match.event.data,
+  buildViewNode(context) {
+    if (!context.start || !context.state) return null;
+    return {
+      key: context.key,
+      id: context.id,
+      kind: 'acp-context-handoff',
+      target: 'chat',
+      anchorSeq: context.start.event.seq,
+      location: context.start.location,
+      visibility: 'visible',
+      processVisibility: 'independent',
+      data: context.state,
+    };
+  },
+};
+
+export function ContextHandoffRow({ node, t }) {
+  const data = node?.data || {};
+  return h('details', { className: 'dsh-acp-handoff' },
+    h('summary', { className: 'dsh-acp-handoff-heading' },
+      t('handoff.switch'), ' · ', data.sourceProvider || t('handoff.unknown'), ' → ', data.targetProvider || t('handoff.unknown')),
+    data.summary ? h('pre', { className: 'dsh-acp-handoff-content' }, data.summary) : null,
+  );
+}
+
 // Separate, durable reply content: delegation must remain visible when
 // the surrounding tool/process disclosure is collapsed.
 export const delegationDefinition = {
@@ -187,6 +219,7 @@ export function DelegationRow({ node, openChild, readStatus, t }) {
       {
         type: 'button',
         className: 'dsh-acp-child-open',
+        disabled: !data.childId || typeof openChild !== 'function',
         onClick: () => openChild(data.childId),
         title: vm.details,
         'aria-label': `${t('delegate.open')} · ${vm.details}`,
@@ -218,7 +251,15 @@ export function DelegationRow({ node, openChild, readStatus, t }) {
         vm.stateLabel,
       ),
       h('span', { className: 'dsh-acp-child-elapsed' }, vm.elapsedText),
+      h('span', { className: 'dsh-acp-child-action' }, t('delegate.open')),
       h(IconChevronRightOutlineRegular, { size: 12 }),
     ),
+    ...(data.handoffContext === 'recent' ? [h('details', { className: 'dsh-acp-handoff' },
+      h('summary', { className: 'dsh-acp-handoff-heading' },
+        t('handoff.recent'), ' · ', data.handoffSource || t('handoff.parent'), ' → ', data.handoffTarget || vm.agentName || t('handoff.unknown')),
+      data.handoffSummary
+        ? h('pre', { className: 'dsh-acp-handoff-content' }, data.handoffSummary)
+        : h('div', { className: 'dsh-acp-handoff-content' }, t(data.handoffSummary === '' ? 'handoff.empty' : 'handoff.unavailable')),
+    )] : []),
   );
 }

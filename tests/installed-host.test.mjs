@@ -8,7 +8,6 @@ import http from 'node:http';
 import { createRequire } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { saveAgentsConfig } from '../lib/presets.js';
-import { allowDesktopConfirm } from './confirm-stub.mjs';
 
 const hostRoot = process.env.DSH_INSTALLED_HOST_ROOT;
 if (!hostRoot) throw new Error('Set DSH_INSTALLED_HOST_ROOT to the installed desktop vendor/deepseek-harness directory.');
@@ -34,7 +33,6 @@ const nativeHome = process.env.DSH_NATIVE_HOME;
 if (nativeAgentId && !nativeHome) throw new Error('Set DSH_NATIVE_HOME to use the configured native agent through its existing runtime profile.');
 
 test('installed host admits the exact parent, dispatches once and returns a durable configured-agent result', { timeout: nativeAgentId ? 240000 : 30000 }, async (t) => {
-  await allowDesktopConfirm(t);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-installed-host-'));
   const previousHome = process.env.DSH_HOME;
   process.env.DSH_HOME = nativeAgentId ? nativeHome : root;
@@ -67,6 +65,9 @@ test('installed host admits the exact parent, dispatches once and returns a dura
     // Production plugins only. The installer intentionally omits the development testkit.
     for (const dep of deps) await ctx.plugin(dep.default || dep);
     for (const dep of interactions) await ctx.plugin(dep.default);
+    const requestApproval = ctx.approval.request.bind(ctx.approval);
+    t.mock.method(ctx.approval, 'request', (request) => ['acp_delegate', 'send_message'].includes(request.toolName)
+      ? Promise.resolve('allowed-once') : requestApproval(request));
     await ctx.plugin(Persistence, { root: path.join(root, 'sessions') });
     await ctx.plugin(SessionQuery);
     await ctx.plugin(AgentLoop, { agents: [] });

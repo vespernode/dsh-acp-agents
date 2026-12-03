@@ -6,7 +6,7 @@ import { injectCss } from './styles.js';
 import { AgentsSettingsSection } from './settings-section.js';
 import { AgentModelSelect } from './picker.js';
 import { AgentSessionOptions } from './session-options.js';
-import { delegationDefinition, DelegationRow } from './delegation.js';
+import { contextHandoffDefinition, ContextHandoffRow, delegationDefinition, DelegationRow } from './delegation.js';
 import { activityDefinition, LiveActivityRow } from './live-activity.js';
 
 function SettingsNavigationBridge({ actions, bind }) {
@@ -87,6 +87,7 @@ export function apply(ctx) {
 
   ctx.inject(['uiConversation', 'uiWorkspace'], (scope) => {
     scope.uiConversation.events.register(activityDefinition);
+    scope.uiConversation.events.register(contextHandoffDefinition);
     scope.uiConversation.events.register(delegationDefinition);
     scope.slots.inject('conversation.chat.node', () => {
       const disposeActivity = scope.slots.register(
@@ -99,6 +100,10 @@ export function apply(ctx) {
           }),
         },
         LiveActivityRow,
+      );
+      const disposeHandoff = scope.slots.register(
+        { name: 'conversation.chat.node', key: 'acp-context-handoff', locale: NS },
+        ContextHandoffRow,
       );
       const disposeDelegation = scope.slots.register(
         {
@@ -116,6 +121,7 @@ export function apply(ctx) {
       );
       return () => {
         disposeActivity?.();
+        disposeHandoff?.();
         disposeDelegation?.();
       };
     });

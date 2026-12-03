@@ -12,11 +12,16 @@ html[data-ds-theme-source="dark"] .dsh-acp-child-icon img { filter: brightness(0
 .dsh-acp-child-task { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--dsw-alias-label-secondary); }
 .dsh-acp-child-status { display: inline-flex; align-items: center; flex-shrink: 0; gap: 5px; color: var(--dsw-alias-label-secondary); font-size: 12px; }
 .dsh-acp-child-elapsed { flex-shrink: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.dsh-acp-child-action { flex-shrink: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.dsh-acp-child-open:disabled { cursor: default; opacity: 0.6; }
+.dsh-acp-handoff { margin: 4px 6px; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.dsh-acp-handoff-heading { cursor: pointer; overflow-wrap: anywhere; }
+.dsh-acp-handoff-content { margin: 6px 0; padding: 8px; max-height: 240px; overflow: auto; border-radius: 6px; background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,0.08)); color: var(--dsw-alias-label-primary); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dsh-acp-child[data-status="failed"] .dsh-acp-child-status, .dsh-acp-child[data-status="failed"] .dsh-acp-child-task { color: var(--dsw-alias-state-error-primary); }
 .dsh-acp-child-open > svg { flex-shrink: 0; color: var(--dsw-alias-label-secondary); }
 @container (max-width: 480px) {
   .dsh-acp-child-identity { flex: 1; }
-  .dsh-acp-child-task, .dsh-acp-child-elapsed, .dsh-acp-child-open > svg { display: none; }
+  .dsh-acp-child-task, .dsh-acp-child-elapsed, .dsh-acp-child-action, .dsh-acp-child-open > svg { display: none; }
 }
 .dsh-acp-live-activity { margin: 4px 0; padding: 6px 10px; border-radius: 8px; background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,0.08)); color: var(--dsw-alias-label-primary); font-size: 12.5px; line-height: 18px; min-width: 0; }
 .dsh-acp-live-activity-done { padding: 3px 8px; background: transparent; color: var(--dsw-alias-label-secondary); font-size: 12px; }

@@ -8,7 +8,6 @@ import { runtimeBundle, initAgentRuntime } from '../lib/agent-runtime.js';
 import {
   validateExplicitDelegateCwd,
   resolveDelegationCwd,
-  isWhaleGirlParent,
   isWindowsUncOrDevicePath,
   resolveDefaultDshHome,
 } from '../lib/delegate-cwd.js';
@@ -108,20 +107,20 @@ test('delegate-cwd rejects Windows UNC/device paths before any filesystem call a
     lstatSpy.mock.restore();
   }
 
-  // Default DSH_HOME fallback protects ~/.dsh and ~/.dsh/data/whale even when DSH_HOME is unset
+  // Default DSH_HOME fallback protects the whole ~/.dsh tree even when DSH_HOME is unset
   const root = tempDir('acp-cwd-matrix-');
   const prevDshHome = process.env.DSH_HOME;
   try {
     const fakeHome = path.join(root, 'home');
     const defaultDsh = path.join(fakeHome, '.dsh');
-    const defaultWhale = path.join(defaultDsh, 'data', 'whale');
+    const defaultDshData = path.join(defaultDsh, 'data');
     const dotSsh = path.join(fakeHome, '.ssh');
     const dotClaude = path.join(fakeHome, '.claude');
     const dotCodex = path.join(fakeHome, '.codex');
     const safeProject = path.join(root, 'projects', 'app');
     const regularFile = path.join(safeProject, 'file.txt');
     const linkedProject = path.join(root, 'projects', 'linked-app');
-    for (const dir of [defaultWhale, dotSsh, dotClaude, dotCodex, safeProject]) {
+    for (const dir of [defaultDshData, dotSsh, dotClaude, dotCodex, safeProject]) {
       fs.mkdirSync(dir, { recursive: true });
     }
     fs.writeFileSync(regularFile, 'hi');
@@ -133,9 +132,8 @@ test('delegate-cwd rejects Windows UNC/device paths before any filesystem call a
 
     for (const forbidden of [
       path.parse(root).root,
-      fakeHome,
       defaultDsh,
-      defaultWhale,
+      defaultDshData,
       dotSsh,
       dotClaude,
       dotCodex,
@@ -152,15 +150,17 @@ test('delegate-cwd rejects Windows UNC/device paths before any filesystem call a
     // Subdirectory inside os.tmpdir() is allowed (safeProject lives under os.tmpdir())
     assert.equal(validateExplicitDelegateCwd(safeProject), fs.realpathSync.native(safeProject));
 
-    // whale-girl parent detection works via preset or implicit ~/.dsh/data/whale cwd
-    const whaleParentByCwd = { session: { header: { cwd: defaultWhale } } };
-    assert.equal(isWhaleGirlParent(whaleParentByCwd), true);
+    assert.equal(validateExplicitDelegateCwd(fakeHome), fs.realpathSync.native(fakeHome));
+    assert.throws(() => validateExplicitDelegateCwd(defaultDsh, { dshHome: path.join(root, 'other-dsh') }), Error);
+    const homeParent = { session: { header: { cwd: fakeHome } } };
+    assert.equal(resolveDelegationCwd({ agent: 'a', prompt: 'p' }, homeParent), fs.realpathSync.native(fakeHome));
+    const protectedParent = { session: { header: { cwd: defaultDshData } } };
     assert.throws(
-      () => resolveDelegationCwd({ agent: 'a', prompt: 'p' }, whaleParentByCwd),
-      /显式传入安全的目标 cwd/,
+      () => resolveDelegationCwd({ agent: 'a', prompt: 'p' }, protectedParent),
+      /Harness/,
     );
     assert.equal(
-      resolveDelegationCwd({ agent: 'a', prompt: 'p', cwd: safeProject }, whaleParentByCwd),
+      resolveDelegationCwd({ agent: 'a', prompt: 'p', cwd: safeProject }, protectedParent),
       fs.realpathSync.native(safeProject),
     );
   } finally {

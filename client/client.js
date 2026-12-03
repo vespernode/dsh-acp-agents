@@ -390,6 +390,12 @@ var zh = {
   "delegate.failed": "\u5931\u8D25",
   "delegate.cancelled": "\u5DF2\u505C\u6B62",
   "delegate.open": "\u67E5\u770B\u5B50\u4F1A\u8BDD",
+  "handoff.switch": "\u4E0A\u4E0B\u6587\u4EA4\u63A5",
+  "handoff.unknown": "\u672A\u77E5\u4EE3\u7406",
+  "handoff.recent": "\u8FD1\u671F\u4F1A\u8BDD\u4E0A\u4E0B\u6587",
+  "handoff.parent": "\u7236\u4F1A\u8BDD",
+  "handoff.empty": "\u6CA1\u6709\u53EF\u4EA4\u63A5\u7684\u8FD1\u671F\u4F1A\u8BDD\u5185\u5BB9",
+  "handoff.unavailable": "\u4EA4\u63A5\u5185\u5BB9\u4E0D\u53EF\u7528",
   "subagent.label": "\u5141\u8BB8\u4F5C\u4E3A\u5B50\u4EE3\u7406",
   "subagent.desc": "\u5F00\u542F\u540E\uFF0C\u5176\u4ED6\u6A21\u578B\u53EF\u901A\u8FC7\u5B50\u4EE3\u7406\u59D4\u6D3E\u81EA\u52A8\u8C03\u7528\u6B64 Agent \u6267\u884C\u540E\u53F0\u4EFB\u52A1\u3002",
   "subagent.descDisabled": "\u8BF7\u5148\u542F\u7528\u6B64 Agent\uFF0C\u518D\u8BBE\u7F6E\u662F\u5426\u5141\u8BB8\u5176\u4F5C\u4E3A\u5B50\u4EE3\u7406\u88AB\u5176\u4ED6\u6A21\u578B\u8C03\u7528\u3002",
@@ -568,6 +574,12 @@ var en = {
   "delegate.failed": "Failed",
   "delegate.cancelled": "Stopped",
   "delegate.open": "Open child conversation",
+  "handoff.switch": "Context handoff",
+  "handoff.unknown": "Unknown agent",
+  "handoff.recent": "Recent conversation context",
+  "handoff.parent": "Parent conversation",
+  "handoff.empty": "No recent conversation content to hand off",
+  "handoff.unavailable": "Handoff content unavailable",
   "subagent.label": "Allow as subagent",
   "subagent.desc": "When enabled, other models can delegate background tasks to this Agent as a subagent.",
   "subagent.descDisabled": "Enable this Agent first before allowing other models to invoke it as a subagent.",
@@ -2293,11 +2305,16 @@ html[data-ds-theme-source="dark"] .dsh-acp-child-icon img { filter: brightness(0
 .dsh-acp-child-task { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--dsw-alias-label-secondary); }
 .dsh-acp-child-status { display: inline-flex; align-items: center; flex-shrink: 0; gap: 5px; color: var(--dsw-alias-label-secondary); font-size: 12px; }
 .dsh-acp-child-elapsed { flex-shrink: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.dsh-acp-child-action { flex-shrink: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.dsh-acp-child-open:disabled { cursor: default; opacity: 0.6; }
+.dsh-acp-handoff { margin: 4px 6px; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.dsh-acp-handoff-heading { cursor: pointer; overflow-wrap: anywhere; }
+.dsh-acp-handoff-content { margin: 6px 0; padding: 8px; max-height: 240px; overflow: auto; border-radius: 6px; background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,0.08)); color: var(--dsw-alias-label-primary); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dsh-acp-child[data-status="failed"] .dsh-acp-child-status, .dsh-acp-child[data-status="failed"] .dsh-acp-child-task { color: var(--dsw-alias-state-error-primary); }
 .dsh-acp-child-open > svg { flex-shrink: 0; color: var(--dsw-alias-label-secondary); }
 @container (max-width: 480px) {
   .dsh-acp-child-identity { flex: 1; }
-  .dsh-acp-child-task, .dsh-acp-child-elapsed, .dsh-acp-child-open > svg { display: none; }
+  .dsh-acp-child-task, .dsh-acp-child-elapsed, .dsh-acp-child-action, .dsh-acp-child-open > svg { display: none; }
 }
 .dsh-acp-live-activity { margin: 4px 0; padding: 6px 10px; border-radius: 8px; background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,0.08)); color: var(--dsw-alias-label-primary); font-size: 12.5px; line-height: 18px; min-width: 0; }
 .dsh-acp-live-activity-done { padding: 3px 8px; background: transparent; color: var(--dsw-alias-label-secondary); font-size: 12px; }
@@ -6707,6 +6724,45 @@ function AgentSessionOptions({ sessionId, directory, rpc, openAgentSettings, t, 
 
 // client-src/delegation.js
 var WAITING_INTERACTION_KINDS = /* @__PURE__ */ new Set(["approval", "question"]);
+var contextHandoffDefinition = {
+  kind: "acp-context-handoff",
+  target: "chat",
+  match(event) {
+    return event.type === "acp-context-handoff" ? { id: String(event.seq), role: "start" } : null;
+  },
+  start: (_context, match) => match.event.data,
+  buildViewNode(context) {
+    if (!context.start || !context.state) return null;
+    return {
+      key: context.key,
+      id: context.id,
+      kind: "acp-context-handoff",
+      target: "chat",
+      anchorSeq: context.start.event.seq,
+      location: context.start.location,
+      visibility: "visible",
+      processVisibility: "independent",
+      data: context.state
+    };
+  }
+};
+function ContextHandoffRow({ node, t }) {
+  const data = node?.data || {};
+  return h(
+    "details",
+    { className: "dsh-acp-handoff" },
+    h(
+      "summary",
+      { className: "dsh-acp-handoff-heading" },
+      t("handoff.switch"),
+      " \xB7 ",
+      data.sourceProvider || t("handoff.unknown"),
+      " \u2192 ",
+      data.targetProvider || t("handoff.unknown")
+    ),
+    data.summary ? h("pre", { className: "dsh-acp-handoff-content" }, data.summary) : null
+  );
+}
 var delegationDefinition = {
   kind: "acp-delegation",
   target: "chat",
@@ -6854,6 +6910,7 @@ function DelegationRow({ node, openChild, readStatus, t }) {
       {
         type: "button",
         className: "dsh-acp-child-open",
+        disabled: !data.childId || typeof openChild !== "function",
         onClick: () => openChild(data.childId),
         title: vm.details,
         "aria-label": `${t("delegate.open")} \xB7 ${vm.details}`
@@ -6883,8 +6940,23 @@ function DelegationRow({ node, openChild, readStatus, t }) {
         vm.stateLabel
       ),
       h("span", { className: "dsh-acp-child-elapsed" }, vm.elapsedText),
+      h("span", { className: "dsh-acp-child-action" }, t("delegate.open")),
       h(IconChevronRightOutlineRegular, { size: 12 })
-    )
+    ),
+    ...data.handoffContext === "recent" ? [h(
+      "details",
+      { className: "dsh-acp-handoff" },
+      h(
+        "summary",
+        { className: "dsh-acp-handoff-heading" },
+        t("handoff.recent"),
+        " \xB7 ",
+        data.handoffSource || t("handoff.parent"),
+        " \u2192 ",
+        data.handoffTarget || vm.agentName || t("handoff.unknown")
+      ),
+      data.handoffSummary ? h("pre", { className: "dsh-acp-handoff-content" }, data.handoffSummary) : h("div", { className: "dsh-acp-handoff-content" }, t(data.handoffSummary === "" ? "handoff.empty" : "handoff.unavailable"))
+    )] : []
   );
 }
 
@@ -7125,6 +7197,7 @@ function apply(ctx) {
   );
   ctx.inject(["uiConversation", "uiWorkspace"], (scope) => {
     scope.uiConversation.events.register(activityDefinition);
+    scope.uiConversation.events.register(contextHandoffDefinition);
     scope.uiConversation.events.register(delegationDefinition);
     scope.slots.inject("conversation.chat.node", () => {
       const disposeActivity = scope.slots.register(
@@ -7137,6 +7210,10 @@ function apply(ctx) {
           })
         },
         LiveActivityRow
+      );
+      const disposeHandoff = scope.slots.register(
+        { name: "conversation.chat.node", key: "acp-context-handoff", locale: NS },
+        ContextHandoffRow
       );
       const disposeDelegation = scope.slots.register(
         {
@@ -7152,6 +7229,7 @@ function apply(ctx) {
       );
       return () => {
         disposeActivity?.();
+        disposeHandoff?.();
         disposeDelegation?.();
       };
     });
