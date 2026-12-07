@@ -57,7 +57,7 @@ function usePickerEffects({ refs, state, actions, host }) {
   const { rootRef, menuRef, triggerRef, groupsRef, itemRefs, prevSessionIdRef, toastSeq } = refs;
   const { open, mounted, preview, effectiveActiveTab, detailPane, query } = state;
   const { previewCategory, previewModel, previewKey, editableOptions, activeModelIndex } = preview;
-  const { setToast, setFailedAction, setOpen, setPinnedIndex, setOptionState, setMenuPos } = actions;
+  const { setToast, setFailedAction, setOpen, setStagedModel, setOptionState, setMenuPos } = actions;
   const { available, directory, sessionId, rpc, loadRef, refreshAcpCatalog } = host;
   const editableOptionsCount = editableOptions.length;
 
@@ -65,11 +65,11 @@ function usePickerEffects({ refs, state, actions, host }) {
     if (prevSessionIdRef.current !== sessionId) {
       prevSessionIdRef.current = sessionId;
       setOpen(false);
-      setPinnedIndex(null);
+      setStagedModel(null);
       setFailedAction(null);
       setToast(null);
     }
-  }, [sessionId, setPinnedIndex]);
+  }, [sessionId, setStagedModel]);
 
   useEffect(() => {
     if (available) {
@@ -103,12 +103,12 @@ function usePickerEffects({ refs, state, actions, host }) {
       if (event.target instanceof Element && event.target.closest('[data-dsh-toast]') !== null) return;
       if (rootRef.current?.contains(event.target) === true) return;
       if (menuRef.current?.contains(event.target) === true) return;
-      setPinnedIndex(null);
+      setStagedModel(null);
       setOpen(false);
     };
     document.addEventListener('mousedown', closeOutside);
     return () => document.removeEventListener('mousedown', closeOutside);
-  }, [open, setPinnedIndex]);
+  }, [open, setStagedModel]);
 
   useLayoutEffect(() => {
     if (menuRef.current && 'inert' in menuRef.current) {
@@ -274,7 +274,7 @@ function derivePickerPreview({
   allChoices,
   filteredCategories,
   highlightedIndex,
-  pinnedIndex,
+  stagedModel,
   sessionId,
   optionState,
 }) {
@@ -290,12 +290,11 @@ function derivePickerPreview({
   const currentVisibleIndex = visibleModels.findIndex(
     (m) => m.provider === state?.current?.provider && m.model === state?.current?.model,
   );
-  const validPinnedIndex =
-    Number.isInteger(pinnedIndex) && pinnedIndex >= 0 && pinnedIndex < visibleModels.length
-      ? pinnedIndex
-      : null;
+  const stagedVisibleIndex = stagedModel
+    ? visibleModels.findIndex((m) => m.provider === stagedModel.provider && m.model === stagedModel.model)
+    : -1;
   const activeModelIndex = Math.min(
-    validPinnedIndex ?? highlightedIndex ?? Math.max(0, currentVisibleIndex),
+    stagedVisibleIndex >= 0 ? stagedVisibleIndex : (highlightedIndex ?? Math.max(0, currentVisibleIndex)),
     Math.max(0, visibleModels.length - 1),
   );
   const candidate = visibleModels[activeModelIndex];
@@ -312,7 +311,7 @@ function derivePickerPreview({
   const optionSelections = optionsReady ? optionState.selections : [];
   return {
     visibleModels,
-    pinnedIndex: validPinnedIndex,
+    stagedModel: stagedVisibleIndex >= 0 ? stagedModel : null,
     activeModelIndex,
     previewChoice,
     previewCategory,
@@ -335,13 +334,14 @@ function createPickerActions({ refs, state, actions, host }) {
     currentProviderId,
     filterTabs,
     detailPane,
+    stagedModel,
   } = state;
   const { previewChoice, previewCategory, previewModel, previewIsCurrent, previewKey, optionsReady } = preview;
   const {
     setDetailPane,
     setOpen,
     setQuery,
-    setPinnedIndex,
+    setStagedModel,
     setHighlightedIndex,
     setSelectionFocus,
     setActiveTab,
@@ -361,7 +361,7 @@ function createPickerActions({ refs, state, actions, host }) {
   const close = (restoreFocus = false) => {
     setOpen(false);
     setDetailPane(null);
-    setPinnedIndex(null);
+    setStagedModel(null);
     if (restoreFocus) {
       const focusTrigger = () => triggerRef.current?.focus();
       if (typeof queueMicrotask === 'function') queueMicrotask(focusTrigger);
@@ -376,7 +376,7 @@ function createPickerActions({ refs, state, actions, host }) {
     setSelectionFocus(false);
     triggerRef.current?.focus();
     setQuery('');
-    setPinnedIndex(null);
+    setStagedModel(null);
     setHighlightedIndex(null);
     setDetailPane(null);
     setActiveTab(filterTabs.some((tab) => tab.id === currentProviderId) ? currentProviderId : filterTabs[0]?.id ?? 'builtin');
@@ -416,22 +416,19 @@ function createPickerActions({ refs, state, actions, host }) {
     const sameModel = directoryState?.current?.provider === nextSel.provider && directoryState?.current?.model === nextSel.model;
     const sameEffort =
       nextSel.reasoningEffort === undefined || directoryState?.current?.reasoningEffort === nextSel.reasoningEffort;
-    if (opts.isPinned === true) {
-      setPinnedIndex(null);
-      submitSelection(nextSel, category);
-      return;
-    }
-    // Mouse-clicking a model that exposes reasoning levels first *stages* it —
-    // highlight it so its efforts fill the right panel and keep the menu open —
-    // letting the user pick the reasoning level before the menu closes. Picking
-    // an effort (or keyboard Enter) still submits and closes in one step. Models
-    // without efforts, re-selecting the current model, and keyboard paths keep
-    // the immediate submit-and-close behavior.
-    if (opts.hasEfforts === true && !(sameModel && sameEffort) && typeof opts.idx === 'number') {
-      setPinnedIndex(opts.idx);
+    const isStagedMatch = Boolean(
+      stagedModel && stagedModel.provider === nextSel.provider && stagedModel.model === nextSel.model,
+    );
+    // First click on a non-current model that exposes reasoning levels *stages* it:
+    // lock hover so moving horizontally toward the right effort pane keeps it selected.
+    // A second click on the same staged row (or picking an effort / pressing Enter)
+    // submits and closes immediately.
+    if (opts.hasEfforts === true && !(sameModel && sameEffort) && typeof opts.idx === 'number' && !isStagedMatch) {
+      setStagedModel({ provider: nextSel.provider, model: nextSel.model });
       setHighlightedIndex(opts.idx);
       return;
     }
+    setStagedModel(null);
     if (sameModel && sameEffort) {
       closeAfterSelection();
       return;
@@ -449,6 +446,7 @@ function createPickerActions({ refs, state, actions, host }) {
     const currentEffective = directoryState?.current?.reasoningEffort ?? modelDefault;
     const sameModel = directoryState?.current?.provider === category.id && directoryState?.current?.model === model.id;
     const sameEffort = currentEffective === effort;
+    setStagedModel(null);
     if (sameModel && sameEffort) {
       closeAfterSelection();
       return;
@@ -539,7 +537,7 @@ export function AgentModelSelect(props) {
   const [acpCatalog, setAcpCatalog] = useState([]);
   const [query, setQuery] = useState('');
   const [highlightedIndex, setHighlightedIndex] = useState(null);
-  const [pinnedIndex, setPinnedIndex] = useState(null);
+  const [stagedModel, setStagedModel] = useState(null);
   const [selectionFocus, setSelectionFocus] = useState(false);
   const lastActionRef = useRef('load');
   const mountedRef = useRef(true);
@@ -618,11 +616,11 @@ export function AgentModelSelect(props) {
       allChoices,
       filteredCategories,
       highlightedIndex,
-      pinnedIndex,
+      stagedModel,
       sessionId,
       optionState,
     }),
-    [state, allChoices, filteredCategories, highlightedIndex, pinnedIndex, sessionId, optionState],
+    [state, allChoices, filteredCategories, highlightedIndex, stagedModel, sessionId, optionState],
   );
 
   const { reasoning, effortLabel } = deriveReasoningState({
@@ -634,7 +632,7 @@ export function AgentModelSelect(props) {
     menuRef, groupsRef, itemRefs, prevSessionIdRef, loadRef,
   };
   const pickerSetters = {
-    setDetailPane, setOpen, setQuery, setPinnedIndex, setHighlightedIndex, setSelectionFocus,
+    setDetailPane, setOpen, setQuery, setStagedModel, setHighlightedIndex, setSelectionFocus,
     setActiveTab, setToast, setFailedAction, setOptionState, setSavingOption, setMenuPos,
   };
 
@@ -658,6 +656,7 @@ export function AgentModelSelect(props) {
       currentProviderId,
       filterTabs,
       detailPane,
+      stagedModel,
     },
     actions: pickerSetters,
     host: { rpc, load, select, sessionId, refreshAcpCatalog, t },
@@ -676,11 +675,18 @@ export function AgentModelSelect(props) {
         : [...list, favKey];
       setBuiltinFavorites(next);
       saveBuiltinFavorites(next);
+      if (effectiveActiveTab === 'favorites' && exists && stagedModel?.provider === cat.id && stagedModel?.model === model.id) {
+        setStagedModel(null);
+      }
       return;
     }
     const target = (acpCatalog || []).find((a) => a.id === cat.acpAgentId);
     if (!target) return;
     const prevFavs = Array.isArray(target.favoriteModels) ? target.favoriteModels : [];
+    const wasFav = prevFavs.includes(model.id);
+    if (effectiveActiveTab === 'favorites' && wasFav && stagedModel?.provider === cat.id && stagedModel?.model === model.id) {
+      setStagedModel(null);
+    }
     const nextFavs = prevFavs.includes(model.id)
       ? prevFavs.filter((item) => item !== model.id)
       : [...prevFavs, model.id];
@@ -699,7 +705,7 @@ export function AgentModelSelect(props) {
   };
   const exitDetail = () => {
     setDetailPane(null);
-    setPinnedIndex(null);
+    setStagedModel(null);
     const focusSearch = () => searchRef.current?.focus();
     if (typeof queueMicrotask === 'function') queueMicrotask(focusSearch);
     else setTimeout(focusSearch, 0);
@@ -713,7 +719,7 @@ export function AgentModelSelect(props) {
       onBlur: actions.onRootBlur,
       onKeyDown: (event) => handlePickerKeyDown(event, {
         open, close: actions.close, busy, visibleModels: preview.visibleModels, activeModelIndex: preview.activeModelIndex,
-        setPinnedIndex, setHighlightedIndex, filterTabs, effectiveActiveTab, setActiveTab, chooseModel: actions.chooseModel,
+        setStagedModel, setHighlightedIndex, filterTabs, effectiveActiveTab, setActiveTab, chooseModel: actions.chooseModel,
         searchEl: searchRef.current, menuEl: menuRef.current, detailPane, exitDetail,
       }),
       onMouseDown: (event) => {
@@ -728,7 +734,7 @@ export function AgentModelSelect(props) {
       ? createPortal(
           renderPickerPopoverMenu({
             menuRef, id, menuPos, state, busy, motionState, open, filterTabs, effectiveActiveTab, setActiveTab,
-            pinnedIndex, setPinnedIndex, setHighlightedIndex, searchRef, query, setQuery, groupsRef,
+            stagedModel, setStagedModel, setHighlightedIndex, searchRef, query, setQuery, groupsRef,
             filteredCategories, allChoices,
             itemRefs, locked, close: actions.close, triggerRef, renderHostOptions, renderHostPane, detailPane,
             setDetailPane, exitDetail, computeEffortChoices, sessionId,

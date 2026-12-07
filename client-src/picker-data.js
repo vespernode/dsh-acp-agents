@@ -404,7 +404,7 @@ function cycleProviderTab(event, {
   filterTabs,
   effectiveActiveTab,
   setActiveTab,
-  setPinnedIndex,
+  setStagedModel,
   setHighlightedIndex,
 }) {
   event.preventDefault();
@@ -414,7 +414,7 @@ function cycleProviderTab(event, {
   const next = filterTabs[(idx + dir + filterTabs.length) % filterTabs.length];
   if (next) {
     setActiveTab(next.id);
-    setPinnedIndex?.(null);
+    setStagedModel?.(null);
     setHighlightedIndex(0);
   }
 }
@@ -482,11 +482,12 @@ export function isOptionControlTarget(event, searchEl) {
   );
 }
 
-function handleListMoveKey(event, { busy, visibleModels, activeModelIndex, setHighlightedIndex, searchEl }) {
+function handleListMoveKey(event, { busy, visibleModels, activeModelIndex, setHighlightedIndex, setStagedModel, searchEl }) {
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault();
     if (!busy && visibleModels.length > 0) {
       const dir = event.key === 'ArrowDown' ? 1 : -1;
+      setStagedModel?.(null);
       setHighlightedIndex((activeModelIndex + dir + visibleModels.length) % visibleModels.length);
     }
     return true;
@@ -495,6 +496,7 @@ function handleListMoveKey(event, { busy, visibleModels, activeModelIndex, setHi
     if (event.target === searchEl && searchEl?.value?.length > 0) return false;
     event.preventDefault();
     if (!busy && visibleModels.length > 0) {
+      setStagedModel?.(null);
       setHighlightedIndex(event.key === 'Home' ? 0 : visibleModels.length - 1);
     }
     return true;

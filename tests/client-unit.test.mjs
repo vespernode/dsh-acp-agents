@@ -476,7 +476,7 @@ test('AgentModelSelect retry preserves reasoningEffort on same-model effort fail
     [], // acpCatalog
     '', // query
     null, // highlightedIndex
-    null, // pinnedIndex
+    null, // stagedModel
     false, // selectionFocus
     { seq: 1, text: 'failed', catalog: false }, // toast
     { selection: { provider: 'acp:codex', model: 'gpt-5', reasoningEffort: 'high' }, category: { id: 'acp:codex', isExternal: true, enabled: true } }, // failedAction
@@ -589,7 +589,7 @@ test('AgentModelSelect stages a model with reasoning efforts (keeps menu open to
       [], // 2: acpCatalog
       '', // 3: query
       highlightedIndex, // 4: highlightedIndex
-      null, // 5: pinnedIndex
+      null, // 5: stagedModel
       false, // 6: selectionFocus
       null, // 7: toast
       null, // 8: failedAction
@@ -667,6 +667,67 @@ test('AgentModelSelect stages a model with reasoning efforts (keeps menu open to
     assert.equal(states[0], false, 'clicking side effort button must auto-close');
   }
 
+  // 1c. Second click on the already-staged model submits and closes immediately
+  {
+    const { tree, states, submitted, rerender } = makeOpenHarness();
+    const devinBtn = collectNodes(tree).find((n) => n.props?.role === 'menuitemradio' && n.props?.title === 'devin/swe-2-1');
+    await devinBtn.props.onClick();
+    assert.deepEqual(JSON.parse(JSON.stringify(states[5])), { provider: 'builtin', model: 'devin/swe-2-1' });
+    const tree2 = rerender();
+    const devinBtn2 = collectNodes(tree2).find((n) => n.props?.role === 'menuitemradio' && n.props?.title === 'devin/swe-2-1');
+    await devinBtn2.props.onClick();
+    assert.equal(submitted.length, 1);
+    assert.equal(submitted[0].model, 'devin/swe-2-1');
+    assert.equal(states[5], null);
+    assert.equal(states[0], false);
+  }
+
+  // 1d. ArrowDown/ArrowUp/Home/End after staging clears stagedModel and moves highlight
+  {
+    const { tree, states, rerender } = makeOpenHarness();
+    const devinBtn = collectNodes(tree).find((n) => n.props?.role === 'menuitemradio' && n.props?.title === 'devin/swe-2-1');
+    await devinBtn.props.onClick();
+    assert.deepEqual(JSON.parse(JSON.stringify(states[5])), { provider: 'builtin', model: 'devin/swe-2-1' });
+    const tree2 = rerender();
+    let prevented = false;
+    tree2.props.onKeyDown({
+      key: 'ArrowDown',
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+      metaKey: false,
+      nativeEvent: { isComposing: false },
+      target: { closest: () => null },
+      preventDefault: () => { prevented = true; },
+    });
+    assert.equal(prevented, true);
+    assert.equal(states[5], null, 'ArrowDown must clear stagedModel');
+    assert.equal(states[4], 0, 'ArrowDown from staged index 1 wraps to index 0');
+    const tree3 = rerender();
+    const rows = collectNodes(tree3).filter((n) => n.props?.className === 'dsh-acp-ms-option');
+    assert.equal(rows[0].props['data-active'], 'true');
+    assert.equal(rows[1].props['data-staged'], undefined);
+  }
+
+  // 1e. Toggling favorite on a staged model re-sorts rows without shifting the staged selection
+  {
+    const { tree, states, rerender } = makeOpenHarness();
+    const devinBtn = collectNodes(tree).find((n) => n.props?.role === 'menuitemradio' && n.props?.title === 'devin/swe-2-1');
+    await devinBtn.props.onClick();
+    const tree2 = rerender();
+    const rowsBefore = collectNodes(tree2).filter((n) => n.props?.className === 'dsh-acp-ms-option');
+    assert.equal(rowsBefore[1].props['data-staged'], 'true');
+    const devinFavBtn = collectNodes(rowsBefore[1]).find((n) => n.props?.className === 'dsh-acp-ms-fav-btn');
+    devinFavBtn.props.onClick({ stopPropagation() {} });
+    const tree3 = rerender();
+    const rowsAfter = collectNodes(tree3).filter((n) => n.props?.className === 'dsh-acp-ms-option');
+    assert.equal(rowsAfter[0].props['data-staged'], 'true', 'stagedModel must follow devin/swe-2-1 after favorite re-sort to index 0');
+    assert.equal(rowsAfter[0].props['data-active'], 'true');
+    assert.equal(rowsAfter[1].props['data-staged'], undefined);
+    const effortBtn = collectNodes(tree3).find((n) => n.props?.className === 'dsh-acp-ms-effort-btn' && n.props?.['aria-label'] === 'swe-2-1 Max');
+    assert.ok(effortBtn, 'right-side effort panel must still show devin/swe-2-1 after re-sort');
+  }
+
   // 4. Keyboard Ctrl+2 / Enter submits & closes
   {
     const { tree, states, submitted } = makeOpenHarness();
@@ -687,14 +748,14 @@ test('AgentModelSelect stages a model with reasoning efforts (keeps menu open to
   }
 });
 
-test('AgentModelSelect ignores a pinned index that no longer exists after catalog filtering', () => {
+test('AgentModelSelect ignores a staged model that no longer exists after catalog filtering', () => {
   const states = [
     true, // open
     'builtin', // activeTab
     [], // acpCatalog
     '', // query
     null, // highlightedIndex
-    99, // stale pinnedIndex
+    { provider: 'builtin', model: 'missing-model' }, // stale stagedModel
     false, // selectionFocus
     null, // toast
     null, // failedAction
@@ -1150,7 +1211,7 @@ test('renderModelOptionsStrip excludes dsh-acp-ms-session-options and isOptionCo
     ],
     '', // query
     null, // highlightedIndex
-    null, // pinnedIndex
+    null, // stagedModel
   ];
   const mountedPicker = mountClientBundle({ states });
   const selector = mountedPicker.registered.get('conversation.input.model').component;

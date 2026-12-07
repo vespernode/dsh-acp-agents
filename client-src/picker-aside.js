@@ -61,7 +61,7 @@ function renderPickerModelRow({
   current,
   pending,
   activeModelIndex,
-  pinnedIndex,
+  stagedModel,
   busy,
   itemRefs,
   setHighlightedIndex,
@@ -73,6 +73,7 @@ function renderPickerModelRow({
 }) {
   const selected = current?.provider === cat.id && current?.model === model.id;
   const selectingThis = pending?.provider === cat.id && pending?.model === model.id;
+  const isStaged = Boolean(stagedModel && stagedModel.provider === cat.id && stagedModel.model === model.id);
   const selection = buildModelSelection(cat.id, model, selected, current);
   const parsed = parseModelDisplay(model.name, model.id);
   const rowEfforts = computeEffortChoices(model.reasoning, t);
@@ -88,9 +89,10 @@ function renderPickerModelRow({
       className: 'dsh-acp-ms-option',
       'data-active': idx === activeModelIndex ? 'true' : undefined,
       'data-selected': selected ? 'true' : undefined,
+      'data-staged': isStaged ? 'true' : undefined,
       'data-has-efforts': rowEfforts.length > 0 ? 'true' : undefined,
       onMouseMove:
-        busy || pinnedIndex !== null || idx === activeModelIndex
+        busy || stagedModel || idx === activeModelIndex
           ? undefined
           : () => setHighlightedIndex(idx),
     },
@@ -108,11 +110,10 @@ function renderPickerModelRow({
         disabled: busy,
         className: 'dsh-acp-ms-option-main',
         title: shouldShowModelSubId(parsed.full, model.id) ? `${parsed.full} (${model.id})` : parsed.full,
-        onFocus: () => setHighlightedIndex(idx),
+        onFocus: busy || stagedModel ? undefined : () => setHighlightedIndex(idx),
         onClick: () => void chooseModel(selection, cat, {
           hasEfforts: rowEfforts.length > 0,
           idx,
-          isPinned: pinnedIndex === idx,
         }),
       },
       h(
@@ -162,7 +163,7 @@ function renderPickerCategoryGroup({
   id,
   state,
   activeModelIndex,
-  pinnedIndex,
+  stagedModel,
   busy,
   itemRefs,
   setHighlightedIndex,
@@ -221,7 +222,7 @@ function renderPickerCategoryGroup({
         current: state?.current,
         pending: state?.pending,
         activeModelIndex,
-        pinnedIndex,
+        stagedModel,
         busy,
         itemRefs,
         setHighlightedIndex,
@@ -273,14 +274,14 @@ function renderProviderSidebar({
   filterTabs,
   effectiveActiveTab,
   setActiveTab,
-  setPinnedIndex,
+  setStagedModel,
   setHighlightedIndex,
   searchRef,
   t,
 }) {
   const switchTab = (tabId) => {
     setActiveTab(tabId);
-    setPinnedIndex?.(null);
+    setStagedModel?.(null);
     setHighlightedIndex(0);
     searchRef.current?.focus();
   };
@@ -476,7 +477,7 @@ export function renderPickerPopoverMenu(props) {
     filterTabs,
     effectiveActiveTab,
     setActiveTab,
-    setPinnedIndex,
+    setStagedModel,
     setHighlightedIndex,
     searchRef,
     query,
@@ -542,7 +543,7 @@ export function renderPickerPopoverMenu(props) {
               filterTabs,
               effectiveActiveTab,
               setActiveTab,
-              setPinnedIndex,
+              setStagedModel,
               setHighlightedIndex,
               searchRef,
               t,
@@ -565,7 +566,7 @@ export function renderPickerPopoverMenu(props) {
                   value: query,
                   readOnly: busy,
                   onChange: (e) => {
-                    setPinnedIndex?.(null);
+                    setStagedModel?.(null);
                     setQuery(e.target.value);
                     setHighlightedIndex(0);
                   },
@@ -579,7 +580,7 @@ export function renderPickerPopoverMenu(props) {
                         'aria-label': t('search.clear'),
                         disabled: busy,
                         onClick: () => {
-                          setPinnedIndex?.(null);
+                          setStagedModel?.(null);
                           setQuery('');
                           setHighlightedIndex(0);
                           searchRef.current?.focus();

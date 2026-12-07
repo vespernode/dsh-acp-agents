@@ -359,6 +359,10 @@ export const PICKER_CSS = `
 .dsh-acp-ms-option:focus-within {
   background: var(--dsw-alias-interactive-bg-hover);
 }
+.dsh-acp-ms-option[data-staged="true"] {
+  background: var(--dsw-alias-interactive-bg-active);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-business-primary) 42%, transparent);
+}
 .dsh-acp-ms-option[data-selected="true"] {
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
 }
@@ -485,6 +489,7 @@ export const PICKER_CSS = `
 }
 .dsh-acp-ms-option:hover .dsh-acp-ms-fav-btn,
 .dsh-acp-ms-option[data-active="true"] .dsh-acp-ms-fav-btn,
+.dsh-acp-ms-option[data-staged="true"] .dsh-acp-ms-fav-btn,
 .dsh-acp-ms-option:focus-within .dsh-acp-ms-fav-btn,
 .dsh-acp-ms-fav-btn[data-fav="true"] {
   opacity: 1;
